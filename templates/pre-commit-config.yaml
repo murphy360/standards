@@ -27,7 +27,7 @@ repos:
   # the format, on every tracked file. pre-commit builds the hook with its own pinned ruff: nothing to install.
   # Move the rev to the release's commit when the standard releases, so that the hook and CI hold the same rules.
   - repo: https://github.com/murphy360/standards
-    rev: a7036c67d912660d8386021ee869c16b5c70d36b  # v3.1.0
+    rev: 87b12fb32817e25d0b3506f1256e2bfcbbe5deaf  # v3.2.2
     hooks:
       - id: code-rules
         # args: [--paths, src, tools]  # the lint job's `paths`, `--no-format` without `format-check: true`
