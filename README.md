@@ -91,12 +91,14 @@ its own runners. Nothing in the project changes but the runner it names.
   `actions/take-ownership`. The step runs in the workspace itself, so a `working-directory` that the checkout
   creates (a project's `web`) is never needed before it exists. On a GitHub-hosted runner it does nothing.
 - **Shared machine.** The runners of one machine share its Docker and its `/tmp`. `test-docker.yml` tags its test
-  image for the job alone and removes it at the end; `image.yml` keeps its digests in the job's own temp directory.
+  image for the job alone and removes it at the end; `image.yml` passes its digests as job outputs, so nothing of
+  one run is left for the next.
 - **The runner needs** Docker, git, bash and `jq` (the merge job). The tools are fetched from GitHub at the commit
   the workflow was called at, so the runner reaches github.com.
 - **Artifacts.** A self-hosted runner's minutes are free, but its artifacts still count against the account's
-  Actions storage quota. Keep them short-lived: `image.yml` keeps each digest a day (`retention-days: 1`), and a
-  project's own upload sets a short `retention-days` too. The Docker layer cache (`type=gha`) is the repository's
+  Actions storage quota, and once that is full every upload fails. The workflows here upload none: `image.yml`
+  hands each digest to its merge job as a job output. A project's own upload sets a short `retention-days`, and
+  one that is only diagnostic sets `continue-on-error: true`. The Docker layer cache (`type=gha`) is the repository's
   Actions cache, which GitHub evicts by itself.
 
 ## One job runs the quick checks
