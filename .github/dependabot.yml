@@ -22,6 +22,9 @@ updates:
     schedule: {interval: weekly}
     groups:
       javascript: {patterns: ["*"]}
+    ignore:   # typescript-eslint accepts TypeScript below 6.1.0 only; drop this once it accepts 7
+      - dependency-name: typescript
+        versions: [">=7"]
   # The Python fixture: the one package its source imports (type-check), and the newer ruff it pins, as a project
   # pins its own (python-lint with project-ruff).
   - package-ecosystem: pip
