@@ -41,6 +41,12 @@ jobs:
       || (startsWith(inputs.amd64-runner || inputs.runs-on, '[') && fromJSON(inputs.amd64-runner || inputs.runs-on)
       || inputs.amd64-runner || inputs.runs-on) }}
     timeout-minutes: 30
+    # Each architecture's digest is an output of its own, for the merge job. A job output, not an artifact: an
+    # artifact counts against the account's Actions storage, and once that is full no upload succeeds. A leg of the
+    # matrix sets only its own architecture's output, and an output left empty does not replace another leg's.
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
     steps:
       # A self-hosted runner keeps its workspace, and a container of the job before may have left files there that
       # belong to root. These two steps take them back before the checkout, as every check workflow does. They fetch
@@ -89,18 +95,12 @@ jobs:
           cache-from: type=gha,scope=${{ inputs.image }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image }}-${{ matrix.arch }}
       - name: Keep the digest for the manifest
+        id: digest
         if: inputs.push
-        # In the job's own temp directory, which the runner empties for each job: /tmp outlives a job on a
-        # self-hosted runner, and digests left there by an earlier run would join this one's manifest list.
-        run: |
-          mkdir -p "$RUNNER_TEMP/digests"
-          d="${{ steps.build.outputs.digest }}"
-          touch "$RUNNER_TEMP/digests/${d#sha256:}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: inputs.push
-        # Named for the image too: a repository that builds several images in one run
-        # (api, worker, web) must not mix their digests.
-        with: {name: "digest-${{ inputs.image }}-${{ matrix.arch }}", path: "${{ runner.temp }}/digests/*", retention-days: 1}
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "$ARCH=$DIGEST" >> "$GITHUB_OUTPUT"
   merge:
     if: inputs.push
     needs: build
@@ -109,8 +109,6 @@ jobs:
     outputs:
       digest: ${{ steps.inspect.outputs.digest }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with: {pattern: "digest-${{ inputs.image }}-*", path: "${{ runner.temp }}/digests", merge-multiple: true}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
@@ -125,12 +123,24 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha
       - name: One manifest list for the architectures built (one digest with arm64 false)
-        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+          ARM64_WANTED: ${{ inputs.arm64 }}
         run: |
-          # Word splitting is wanted here: each `-t tag` pair and each digest is an argument of its own.
-          # shellcheck disable=SC2046
-          docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf 'ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}@sha256:%s ' *)
+          refs=()
+          for d in "$AMD64" "$ARM64"; do
+            [ -n "$d" ] && refs+=("$IMAGE@$d")
+          done
+          want=1
+          [ "$ARM64_WANTED" = true ] && want=2
+          if [ "${#refs[@]}" -ne "$want" ]; then
+            echo "::error::expected $want digest(s) from the build, got ${#refs[@]}: amd64='$AMD64' arm64='$ARM64'"
+            exit 1
+          fi
+          mapfile -t tags < <(jq -r '.tags[] | "-t", .' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          docker buildx imagetools create "${tags[@]}" "${refs[@]}"
       - id: inspect
         run: |
           ref="ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}:${{ steps.meta.outputs.version }}"

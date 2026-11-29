@@ -83,9 +83,16 @@ def test_image_can_leave_arm64_out_and_keeps_its_defaults():
         '        arch: ${{ fromJSON(inputs.arm64 && \'["amd64", "arm64"]\' '
         "|| '[\"amd64\"]') }}\n"
     ) in image
-    # the merge job takes whatever digests were built: one, or one per architecture
-    assert 'pattern: "digest-${{ inputs.image }}-*"' in image
-    assert "merge-multiple: true" in image
+    # the merge job takes whatever digests were built: one, or one per architecture.
+    # Job outputs, not artifacts: an artifact fails once the account's storage is full.
+    build = "\n".join(ci_jobs(image)["build"])
+    assert "      amd64: ${{ steps.digest.outputs.amd64 }}" in build
+    assert "      arm64: ${{ steps.digest.outputs.arm64 }}" in build
+    merge = "\n".join(ci_jobs(image)["merge"])
+    assert "AMD64: ${{ needs.build.outputs.amd64 }}" in merge
+    assert "ARM64: ${{ needs.build.outputs.arm64 }}" in merge
+    assert "upload-artifact@" not in image
+    assert "download-artifact@" not in image
 
 
 def test_every_job_that_checks_out_takes_ownership_first():
