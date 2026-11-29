@@ -4,6 +4,8 @@
 # turned off with its reason. One run per ref (concurrency, below).
 # `node`, `test-docker` and `image` run the other three workflows on the small projects in tests/fixtures, so that
 # every workflow this repository ships runs here before a tag moves. `image` only builds: nothing is published here.
+# `image-amd64` builds amd64 alone (arm64: false), and it and `test-docker` name their runner as a JSON list, the
+# form a self-hosted runner's labels take.
 # `lint-pinned` runs python-lint on the fixture that pins its own, newer ruff (project-ruff).
 # No ruff version is written here: tools/ruff_version.py reads the default from pyproject.toml.
 # `types` runs type-check on this repository's own tools, `types-python` on a small project with a dependency to
@@ -64,6 +66,7 @@ jobs:
       context: tests/fixtures/docker-project
       file: tests/fixtures/docker-project/Dockerfile
       command: sh tests/fixtures/docker-project/test.sh
+      runs-on: '["ubuntu-latest"]'   # the JSON-list form a self-hosted runner uses
   image:
     uses: ./.github/workflows/image.yml
     with:
@@ -74,6 +77,18 @@ jobs:
     permissions:
       contents: read
       packages: write   # image.yml asks for it, and a caller must grant what the workflow it calls asks for
+  image-amd64:
+    uses: ./.github/workflows/image.yml
+    with:
+      image: standards-fixture
+      context: tests/fixtures/docker-project
+      file: tests/fixtures/docker-project/Dockerfile
+      push: false
+      arm64: false   # one build, amd64, as on a project with no arm64 runner
+      runs-on: '["ubuntu-latest"]'
+    permissions:
+      contents: read
+      packages: write
   types:
     uses: ./.github/workflows/type-check.yml   # pyright on tools/; [tool.pyright] in pyproject.toml says why only tools/
   types-python:
@@ -152,7 +167,7 @@ jobs:
   result:
     name: result
     if: always()
-    needs: [lint, lint-pinned, shell, workflows, standards, node, test-docker, image, types, types-python, types-node, secret-scan, secret-scan-history, checks, tests, hook]
+    needs: [lint, lint-pinned, shell, workflows, standards, node, test-docker, image, image-amd64, types, types-python, types-node, secret-scan, secret-scan-history, checks, tests, hook]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
