@@ -76,12 +76,15 @@ jobs:
     uses: murphy360/standards/.github/workflows/test-docker.yml@v3
     with:
       command: "pytest -q"
+      # runs-on: '["self-hosted", "linux"]'   # a self-hosted runner: a JSON list of its labels
   image:
     needs: [checks, test]
     uses: murphy360/standards/.github/workflows/image.yml@v3
     with:
       image: my-service
       push: ${{ github.event_name != 'pull_request' }}
+      # runs-on: '["self-hosted", "linux"]'   # the merge job's and the amd64 build's runner
+      # arm64: false   # amd64 alone, for a project with no arm64 runner (the standards README, "Self-hosted runners")
     permissions:
       contents: read
       packages: write

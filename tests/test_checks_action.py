@@ -858,7 +858,9 @@ def test_the_template_has_one_checks_job_that_is_the_projects_own():
         "actions/checkout",
         "murphy360/standards/actions/checks",
     ]
-    assert "runs-on: '[" not in TEMPLATE  # no JSON list: the job names its runner
+    assert "runs-on: '[" not in job  # no JSON list: the job names its runner
+    # the reusable workflows' jobs take one, as an input
+    assert '      # runs-on: \'["self-hosted", "linux"]\'' in TEMPLATE
     assert "    needs: [checks, test, image]\n" in TEMPLATE
     assert fleet.has_result_job(TEMPLATE)
     # every input a project may want is there to uncomment

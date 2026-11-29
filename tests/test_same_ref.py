@@ -35,8 +35,8 @@ def workflow(name: str) -> str:
 
 
 def tools_step(name: str) -> str:
-    """The whole step, from its name to the line before the next step."""
-    return workflow(name).split(STEP, 1)[1].split("\n      - ", 1)[0]
+    """The whole step, from its name to the next step or the comment above it."""
+    return re.split(r"\n      [-#] ", workflow(name).split(STEP, 1)[1], maxsplit=1)[0]
 
 
 def tools_shell(name: str) -> str:

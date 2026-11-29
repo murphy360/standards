@@ -691,14 +691,18 @@ def test_the_script_refuses_an_unknown_image_and_one_without_a_digest(tmp_path):
 
 def test_no_workflow_names_an_image_itself():
     """A `run:` step is not a place Dependabot reads: the image comes from the
-    script, and `test-image` is the image the project's own job just built."""
+    script, and `test-image` (steps.image.outputs.tag in test-docker.yml) is the
+    image the project's own job just built."""
     steps = sorted((TOOLS / "steps").glob("*.sh"))  # the shell of the check steps
     for path in [*sorted(WORKFLOWS.glob("*.yml")), *steps]:
         text = path.read_text()
         for line in text.splitlines():
             if "docker run" not in line or line.lstrip().startswith("#"):
                 continue
-            named = re.search(r'"(\$image|\$GITLEAKS_IMAGE|test-image:[^"]*)"', line)
+            named = re.search(
+                r'"(\$image|\$GITLEAKS_IMAGE|\$\{\{ steps\.image\.outputs\.tag \}\})"',
+                line,
+            )
             assert named, f"{path.name}: {line.strip()}"
         for _, image, _ in pinned_images().values():
             assert f"{image}:" not in text, f"{path.name} names {image} itself"

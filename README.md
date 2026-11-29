@@ -18,7 +18,7 @@ rules.
 | `.github/workflows/actionlint.yml` | actionlint on the project's workflows, pinned by digest |
 | `.github/workflows/secret-scan.yml` | gitleaks, pinned by digest, on the commits of a pull request or a push; `full-history: true` scans every commit. A finding names the file, the line and the rule, never the secret |
 | `.github/workflows/test-docker.yml` | builds the project's image and runs its tests inside it |
-| `.github/workflows/image.yml` | multi-arch image (amd64 and arm64 on native runners) pushed to ghcr.io as one manifest list |
+| `.github/workflows/image.yml` | multi-arch image (amd64 and arm64 on native runners, or amd64 alone with `arm64: false`) pushed to ghcr.io as one manifest list |
 | `tools/code_rules.py` | the code rules: every file is clean, on every run; each finding printed with its line, rule and fix; every skip, xfail, type ignore and the like carries its reason, and is counted (`--no-silencers` leaves that out); `--eslint` adds the project's ESLint and `--prettier` adds `prettier --check`. CI runs it, and a project runs it as a pre-commit hook |
 | `tools/run_checks.py` | what `actions/checks` runs: each check the step names, whatever the one before it did, then a line per check and the highest exit code; on GitHub a log group per check, an error annotation per failed check and a table in the job summary |
 | `tools/steps/` | the shell of each check step, one script each (`standards-check.sh`, `code-rules.sh`, `shell-lint.sh`, `actionlint.sh`, `secret-scan.sh`, `take-ownership.sh`): the reusable workflow and the action run the same file, and the tests run that file |
@@ -56,12 +56,11 @@ project starts with the action ("One job runs the quick checks", below). The fiv
 the inputs of the action. They are deprecated, and a later major removes them. type-check, test-docker and image
 stay workflows.
 
-The check workflows above (standards-check, python-lint, node-lint, type-check, shell-lint, actionlint, secret-scan) take `runs-on`: GitHub's
-`ubuntu-latest` by default, or a JSON list of labels for a self-hosted runner (`'["ci", "X64"]'`). A private
-project pays for hosted minutes, and each job is billed at least one minute however short, so a project with its own
-runners passes them here. The runner needs Docker; on a self-hosted one each job first takes ownership of files a
-previous job's containers left in the workspace. A job that uses the actions is the project's own: it names its
-runner as any job does, and `actions/take-ownership` is its first step.
+Every reusable workflow takes `runs-on`: GitHub's `ubuntu-latest` by default, or a JSON list of labels for a
+self-hosted runner (`'["ci", "X64"]'`). A private project pays for hosted minutes, and each job is billed at least one
+minute however short, so a project with its own runners passes them here ("Self-hosted runners", below). A job that
+uses the actions is the project's own: it names its runner as any job does, and `actions/take-ownership` is its first
+step.
 
 The workflows that run a tool (standards-check, python-lint, node-lint, type-check) take the tool from the commit they were
 called at. A project at `@v3` runs the tools of `v3`, a project pinned at a commit runs the tools of that commit, and
@@ -71,6 +70,34 @@ fetched into the runner's temp directory, so nothing is added to the project's w
 is deprecated and has no default: a project that still passes it keeps working, and it is read only if GitHub does
 not name the commit. An action needs none of this: GitHub downloads this repository at the ref the step names, and
 the action runs the tools beside it.
+
+## Self-hosted runners
+
+A private project that runs out of hosted minutes, or wants its CI near its own machines, runs the same workflows on
+its own runners. Nothing in the project changes but the runner it names.
+
+- **Labels.** Pass `runs-on` to each reusable workflow as a JSON list of the runner's labels, in quotes:
+  `runs-on: '["self-hosted", "linux"]'`. A single label is a plain string (`runs-on: my-runner`). A job of the
+  project's own, such as `checks`, writes its `runs-on:` line as any job does, with no JSON string.
+- **Every job reads it.** In `image.yml`, `runs-on` is the merge job's runner and the amd64 build's;
+  `amd64-runner` (default: empty, so `runs-on`) and `arm64-runner` (default `ubuntu-24.04-arm`) name a build's
+  own runner, as a label or a JSON list.
+- **arm64 off.** `image.yml` builds arm64 on a native arm64 runner. A project with no arm64 runner of its own
+  passes `arm64: false`: it builds amd64 alone and pushes the same tags, and the `digest` output is the manifest
+  list's, with one architecture in it. The default (`true`) builds both, as before.
+- **Take ownership first.** A self-hosted runner keeps its workspace between jobs, and a container that ran as root
+  leaves files there the next checkout cannot remove. Every job of a reusable workflow that checks out first runs
+  `tools/steps/take-ownership.sh` (test-docker and image included), and a project's own job starts with
+  `actions/take-ownership`. The step runs in the workspace itself, so a `working-directory` that the checkout
+  creates (a project's `web`) is never needed before it exists. On a GitHub-hosted runner it does nothing.
+- **Shared machine.** The runners of one machine share its Docker and its `/tmp`. `test-docker.yml` tags its test
+  image for the job alone and removes it at the end; `image.yml` keeps its digests in the job's own temp directory.
+- **The runner needs** Docker, git, bash and `jq` (the merge job). The tools are fetched from GitHub at the commit
+  the workflow was called at, so the runner reaches github.com.
+- **Artifacts.** A self-hosted runner's minutes are free, but its artifacts still count against the account's
+  Actions storage quota. Keep them short-lived: `image.yml` keeps each digest a day (`retention-days: 1`), and a
+  project's own upload sets a short `retention-days` too. The Docker layer cache (`type=gha`) is the repository's
+  Actions cache, which GitHub evicts by itself.
 
 ## One job runs the quick checks
 

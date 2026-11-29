@@ -10,4 +10,6 @@
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 image="$(sh "$here/../image-ref.sh" alpine)"
+# The runner makes the workspace before the first step. Should it be missing, Docker would make it, owned by root.
+mkdir -p "$GITHUB_WORKSPACE"
 docker run --rm -v "$GITHUB_WORKSPACE:/w" "$image" chown -R "$(id -u):$(id -g)" /w

@@ -14,6 +14,8 @@ runs:
     - name: Take ownership of the previous job's files (a self-hosted runner)
       if: runner.environment == 'self-hosted'
       shell: sh
+      # In the workspace itself, which exists before the checkout; a folder the checkout makes would not.
+      working-directory: ${{ github.workspace }}
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: sh "$ACTION_PATH/../../tools/steps/take-ownership.sh"

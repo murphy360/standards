@@ -3,10 +3,14 @@
 #     test:
 #       uses: murphy360/standards/.github/workflows/test-docker.yml@v3
 #       with: {command: "pytest -q"}
+#       # with: {command: "pytest -q", runs-on: '["self-hosted", "linux"]'}   # a self-hosted runner
+# On a self-hosted runner the job takes back the workspace first (a container of an earlier job may have left files
+# that belong to root), and removes the test image it loaded at the end, so the runner's disk does not fill up.
 name: test-docker
 on:
   workflow_call:
     inputs:
+      runs-on: {type: string, default: "ubuntu-latest", description: "a runner label, or a JSON list of labels (a self-hosted runner)"}
       command: {type: string, required: true, description: "run inside the image, from the mounted checkout"}
       context: {type: string, default: "."}
       file: {type: string, default: "Dockerfile"}
@@ -16,10 +20,46 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}
     timeout-minutes: 30
     steps:
+      # A self-hosted runner keeps its workspace, and a container of the job before may have left files there that
+      # belong to root. These two steps take them back before the checkout, as every check workflow does. They fetch
+      # the standards' tools (take-ownership.sh) from the commit this workflow was called at, into the runner's temp
+      # directory. A GitHub-hosted runner starts clean, so it skips both.
+      - name: The standards' tools, from the commit this workflow was called at
+        if: runner.environment == 'self-hosted'
+        working-directory: ${{ runner.temp }}
+        env:
+          WORKFLOW_REPOSITORY: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          WORKFLOW_SHA: ${{ fromJSON(toJSON(job)).workflow_sha }}
+          WORKFLOW_REF: ${{ fromJSON(toJSON(job)).workflow_ref }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          repository="${WORKFLOW_REPOSITORY:-murphy360/standards}"
+          ref="$WORKFLOW_SHA"
+          if [ -z "$ref" ] && [ -n "$STANDARDS_REF" ]; then
+            ref="$STANDARDS_REF"
+            echo "::warning::GitHub did not name this workflow's commit (job.workflow_sha is empty): the tools come from standards-ref, $ref"
+          elif [ -z "$ref" ]; then
+            echo "::error::GitHub did not name this workflow's commit (job.workflow_sha is empty). Pass standards-ref: the ref this workflow is called at."
+            exit 1
+          fi
+          rm -rf standards
+          git init -q standards
+          git -C standards fetch -q --no-tags --depth=1 "$SERVER_URL/$repository" "$ref"
+          git -C standards checkout -q --detach FETCH_HEAD
+          echo "standards tools: $repository@$(git -C standards rev-parse HEAD) (${WORKFLOW_REF:-standards-ref $ref})"
+      - name: Take ownership of the previous job's files (a self-hosted runner)
+        if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
+        run: sh "$RUNNER_TEMP/standards/tools/steps/take-ownership.sh"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # A tag of this job's own: on a self-hosted runner the jobs share one Docker, and two jobs of one commit (two
+      # targets, say) must not test each other's image.
+      - name: The test image's tag
+        id: image
+        run: echo "tag=test-image:${{ github.sha }}-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
@@ -27,8 +67,11 @@ jobs:
           file: ${{ inputs.file }}
           target: ${{ inputs.target }}
           load: true
-          tags: test-image:${{ github.sha }}
+          tags: ${{ steps.image.outputs.tag }}
           cache-from: type=gha,scope=test
           cache-to: type=gha,mode=max,scope=test
       - name: Tests
-        run: docker run --rm -v "$PWD:${{ inputs.workdir }}" -w "${{ inputs.workdir }}" "test-image:${{ github.sha }}" sh -c "${{ inputs.command }}"
+        run: docker run --rm -v "$PWD:${{ inputs.workdir }}" -w "${{ inputs.workdir }}" "${{ steps.image.outputs.tag }}" sh -c "${{ inputs.command }}"
+      - name: Remove the test image (a self-hosted runner keeps its images)
+        if: always() && runner.environment == 'self-hosted' && steps.image.outputs.tag != ''
+        run: docker image rm "${{ steps.image.outputs.tag }}" || true
