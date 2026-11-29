@@ -22,11 +22,17 @@ on:
       amd64-runner: {type: string, default: "", description: "the amd64 build's runner, a label or a JSON list (default: runs-on)"}
       arm64-runner: {type: string, default: "ubuntu-24.04-arm", description: "the arm64 build's runner, a label or a JSON list"}
       arm64: {type: boolean, default: true, description: "also build arm64; false: amd64 alone, with the same tags and outputs"}
+      build-record-retention-days: {type: number, default: 2, description: "days GitHub keeps each build record artifact (*.dockerbuild); the repository's setting is 90 by default"}
     outputs:
       digest: {description: "the manifest list digest", value: "${{ jobs.merge.outputs.digest }}"}
 permissions:
   contents: read
   packages: write
+# docker/build-push-action uploads a build record of every build, an artifact named <repo>~<id>.dockerbuild. It
+# counts against the account's Actions storage, and GitHub keeps it for the repository's retention setting (90 days
+# by default). This workflow keeps it build-record-retention-days instead, 2 by default.
+env:
+  DOCKER_BUILD_RECORD_RETENTION_DAYS: ${{ inputs.build-record-retention-days }}
 jobs:
   build:
     strategy:

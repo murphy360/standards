@@ -62,6 +62,11 @@ minute however short, so a project with its own runners passes them here ("Self-
 uses the actions is the project's own: it names its runner as any job does, and `actions/take-ownership` is its first
 step.
 
+`test-docker` and `image` build with docker/build-push-action, which uploads a build record of every build as an
+artifact (`<repo>~<id>.dockerbuild`). Artifacts count against the account's Actions storage, and GitHub keeps one
+for the repository's retention setting, 90 days by default. Both workflows keep the build record 2 days instead:
+`build-record-retention-days` takes another number.
+
 The workflows that run a tool (standards-check, python-lint, node-lint, type-check) take the tool from the commit they were
 called at. A project at `@v3` runs the tools of `v3`, a project pinned at a commit runs the tools of that commit, and
 this repository's own CI runs the tools of the pull request. GitHub names that commit to the workflow as
