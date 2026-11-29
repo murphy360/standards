@@ -16,8 +16,14 @@ on:
       file: {type: string, default: "Dockerfile"}
       target: {type: string, default: ""}
       workdir: {type: string, default: "/src", description: "where the checkout is mounted in the container"}
+      build-record-retention-days: {type: number, default: 2, description: "days GitHub keeps each build record artifact (*.dockerbuild); the repository's setting is 90 by default"}
 permissions:
   contents: read
+# docker/build-push-action uploads a build record of every build, an artifact named <repo>~<id>.dockerbuild. It
+# counts against the account's Actions storage, and GitHub keeps it for the repository's retention setting (90 days
+# by default). This workflow keeps it build-record-retention-days instead, 2 by default.
+env:
+  DOCKER_BUILD_RECORD_RETENTION_DAYS: ${{ inputs.build-record-retention-days }}
 jobs:
   test:
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}
