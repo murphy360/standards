@@ -5,7 +5,7 @@
   "description": "The project ci.yml runs node-lint.yml on. Nobody installs it.",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "prettier": "^3.10.1",
     "typescript": "^6.0.0",
     "typescript-eslint": "^8.74.0"
