@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summary_as_of">As of %1$s</string>
+    <string name="summary_retry">Try again</string>
+    <string name="summary_inconsistent">These figures do not add up. The server reported:</string>
+    <string name="summary_error_network">Cannot reach the server.</string>
+    <string name="summary_error_unreadable">The server sent something this app cannot read.</string>
+    <string name="summary_error_update_app">This app is too old for the server. Update the app.</string>
+</resources>

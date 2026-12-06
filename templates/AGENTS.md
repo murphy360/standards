@@ -59,4 +59,6 @@ on the ticket, in one comment, that you started and which branch.
 
 ## This project
 
-<what is particular to this project: how to build and test it, its stacks and ports, its devices, its conventions>
+<what is particular to this project: how to build and test it, its stacks and ports, its devices, its conventions,
+and its architecture, e.g. for an app: "MVVM with one-way data flow, one StateFlow<UiState> per screen; the server owns
+the figures (murphy360/standards, README "Architecture")">
