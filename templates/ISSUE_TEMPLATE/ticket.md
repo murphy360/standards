@@ -13,6 +13,10 @@ about: One piece of work, written as the whole brief for whoever takes it
 
 <!-- The change, as a short list: what exists when this is done that does not exist now. -->
 
+## App or UI update
+
+<!-- Does this change what a person sees or does in an app or UI (a screen, a number, a label, a setting, a notification)? Answer "yes" with the screens it touches and what changes on each, or "no" with one line why. When yes, the UI change ships in the same pull request, or in a linked ticket named here. -->
+
 ## Acceptance
 
 <!-- What must be true, as a checklist someone else can verify without asking the implementer. -->
