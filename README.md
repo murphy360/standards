@@ -29,6 +29,7 @@ rules.
 | `tools/type_check.py` | the type check `type-check` runs: pyright, or the project's `tsc --noEmit` with `--language typescript`; it reads the checker's output and prints each finding the way `code_rules.py` does |
 | `.pre-commit-hooks.yaml` | the code rules as pre-commit hooks: `code-rules` is what `python-lint` runs and `code-rules-node` is what `node-lint` runs; `layering` is what the `layering` check runs, and `glossary` writes the page the `glossary` check checks. pre-commit installs this repository (`pyproject.toml`: the modules under `tools/` and the pinned ruff) into the hook's own environment, so a project installs nothing |
 | `tools/check_standards.py` | the checks `standards-check` runs; six of them have a flag that turns one off (`--no-require-pr-template`, `--no-require-pre-commit`, `--no-require-ticket-template`, `--no-require-current-templates`, `--no-require-agent-settings`, `--no-require-one-ruff-version`) |
+| `tools/money_arithmetic.py` | the warning `standards-check` gives on arithmetic on money in the Kotlin files of an Android app's UI: one line per finding, an annotation on GitHub; a heuristic, so it never fails ("Architecture", below) |
 | `tools/ruff_version.py` | which ruff a project is linted with: the `ruff-version` input, the project's own pin, or the standard's default, which is written once, in `pyproject.toml` (also with `project-ruff: false`). The lint workflows install ruff with it and `code_rules.py` imports it, so CI and the hook choose the same way |
 | `tools/images/`, `tools/image-ref.sh` | the images the workflows run (shellcheck, actionlint, gitleaks, alpine), each by tag and digest in a Dockerfile of its own, where Dependabot updates them; the script reads one for a workflow |
 | `tools/sync_templates.py` | brings a project's copy of the templates up to date: rewrites the shared text of its `AGENTS.md` (or `CLAUDE.md`) from the template and touches nothing else; `--check` changes nothing and exits 1 if something would change; `--to-agents-md` moves a project's instructions from `CLAUDE.md` to `AGENTS.md`; `--all` also copies the templates the project lacks ("Staying current", below) |
@@ -46,6 +47,8 @@ rules.
 | `templates/pre-commit-config.yaml` | the code rules (the `code-rules` hook, which runs ruff with the standard's rules), ruff format, shellcheck, actionlint and gitleaks, each pinned at the version CI uses, so a finding is caught before the push and a secret before the commit |
 | `templates/claude/settings.json` | what a Claude Code session refuses, copied to `.claude/settings.json`: deny rules for the simple forms of the never-rules, and a `PreToolUse` hook that runs the guard before every shell command. Nothing else: no model, no allow list |
 | `templates/claude/guard.py` | the guard, copied to `.claude/guard.py`: it refuses `git stash`, a push to the default branch, a reset onto another commit, an admin merge, `--no-verify` and a forced push, says what to do instead, and runs `pre-commit run --all-files` before a push |
+| `templates/android/` | one screen of an Android app in the shape "Architecture" (below) describes: the server's document, a repository interface, one `StateFlow<UiState>` from the ViewModel, the composable, a fake repository, ViewModel tests and the contract test |
+| `docs/server-owned-presentation.md` | how to build server-owned presentation: the three layers, the document, the identity test, additive versioning and the contract test |
 | `templates/rulesets/main.json` | the branch ruleset `tools/repo-settings.sh` applies: pull request required, linear history, no force push, the `result` job required; the owner can merge a pull request past a failed check, and nobody can push to main directly |
 | `templates/rulesets/version-tags.json` | the tag ruleset `tools/repo-settings.sh` applies: only the owner can create, move or delete a `v*` tag |
 | `tests/fixtures/` | the three small projects (Node, Python, Docker) this repository's own CI runs `node-lint`, `python-lint` (with the newer ruff the Python project pins), `type-check`, `test-docker` and `image` on, so every workflow runs here before a tag moves |
@@ -450,6 +453,64 @@ passes, and the log says there is no glossary to check and where terms go.
 - **A test fixture is made up.** It is never a saved response from a real account: once committed, personal data
   is in git for good, and no scanner knows a real name from an invented one (`templates/AGENTS.md`).
 - **The pull request body follows "Definition of done".** `templates/pull_request_template.md`.
+
+## Architecture
+
+How state flows from the source of truth to the screen. Each rule names its official source.
+
+- **Apps (Android and web): MVVM with unidirectional data flow.** Google's recommended architecture for Android
+  ([Guide to app architecture](https://developer.android.com/topic/architecture)). A web app follows the same
+  shape with its framework's components and stores.
+  - *Layers:* the UI (composables or components), then the ViewModel, then the data layer (repositories). A domain
+    layer is optional, only for logic that several ViewModels share
+    ([Guide to app architecture](https://developer.android.com/topic/architecture)).
+  - *One UI state per screen:* the ViewModel exposes one immutable `UiState`, on Android a single
+    `StateFlow<UiState>`. The UI renders it and sends events back: state flows down, events flow up. The ViewModel
+    sends no one-off events to the UI; an outcome is part of the state
+    ([UI layer](https://developer.android.com/topic/architecture/ui-layer),
+    [Recommendations for Android architecture](https://developer.android.com/topic/architecture/recommendations)).
+  - *Jetpack Compose*, with the state collected by `collectAsStateWithLifecycle`
+    ([Recommendations for Android architecture](https://developer.android.com/topic/architecture/recommendations)).
+  - *A single source of truth for each type of data:* the server, or a local database that mirrors it. A repository
+    never merges two sources into one figure
+    ([Recommendations for Android architecture](https://developer.android.com/topic/architecture/recommendations)).
+  - *No logic in the view:* composables and components hold no arithmetic, no formatting rules and no business
+    decisions ([UI layer](https://developer.android.com/topic/architecture/ui-layer)).
+  - MVI is acceptable where a screen has many events: the same flow, with explicit intents and a reducer.
+- **Server-owned presentation, where the numbers matter** (money, health, scores). The server builds a versioned view
+  model per screen or per app: every figure computed, formatted and labelled, with an as-of time. The app's
+  repository fetches it and its ViewModel maps it to `UiState` with no arithmetic
+  (`docs/server-owned-presentation.md`, `templates/android/`).
+  - *Three layers, one coupled:* the definitions module knows no client and is the only place a measure is defined;
+    a thin presentation adapter (a backend for frontend) is the only part shaped for an app; the app owns layout,
+    navigation and interaction. The adapter only translates: business logic stays in the core
+    ([Backends for Frontends](https://learn.microsoft.com/azure/architecture/patterns/backends-for-frontends),
+    Azure Architecture Center).
+  - *Meaning, not layout:* the document carries values, units, labels and as-of times, never positions, colours or
+    widgets. Full server-driven UI is out of scope.
+  - *Consistency is checked where the document is built:* identities such as parts summing to their total. The
+    result travels in the document, and the app shows a failure rather than hiding it.
+  - *Additive versioning:* a `schema_version`; within a major version only new fields, no renames and no removals;
+    clients ignore fields they do not know; a contract test checks that the app parses the server's current
+    document.
+- **Services (Python): ports and adapters.** Domain code imports no framework, database driver or vendor SDK;
+  adapters do, behind the interfaces (ports) the domain defines. The definitions module is domain code, so the API,
+  the reports and the apps all reuse it, and its tests need none of them (Alistair Cockburn,
+  [Hexagonal architecture](https://alistair.cockburn.us/hexagonal-architecture/)). A layering contract
+  (`.importlinter`, "Layering contracts and the reuse report", above) can hold the rule.
+- **The tests the pattern gives:** ViewModel tests with a fake repository, a contract test that the app parses the
+  server's document, and the server's identity test.
+- **The template:** `templates/android/` is one screen of an Android app in this shape: the server's document
+  (`data/SummaryDocument.kt`), the repository interface, the `UiState`, the ViewModel and the composable, with a fake
+  repository, ViewModel tests and the contract test. It is a starting point to copy, not a build of its own. It needs
+  Compose with Material 3, `androidx.lifecycle:lifecycle-viewmodel-compose` and `lifecycle-runtime-compose`,
+  `kotlinx-serialization-json` with the Kotlin serialization plugin, and, for the tests, JUnit 4 and
+  `kotlinx-coroutines-test`. A project's `AGENTS.md` names the pattern under "This project".
+- **standards-check warns on arithmetic on money in Android UI code.** In a tracked Kotlin file of an app's UI (one
+  with a `@Composable`, or in a `ui` directory, outside the tests), a line where a name that reads like money
+  (`amount`, `price`, `total`, `balance`, `cost` and the like) stands beside an arithmetic operator or is summed is
+  a warning: a line in the log, an annotation on GitHub, counted on the last line (`tools/money_arithmetic.py`). It
+  is a heuristic, so it never fails the check.
 
 ## Adopting it in a project
 

@@ -45,6 +45,11 @@ off (``--no-require-pr-template``, ``--no-require-pre-commit``,
   requirements, the ``ruff-pre-commit`` rev, what the ``code-rules`` hook runs and
   what each lint job runs (``ruff_version.py`` holds the reading).
 
+One more finding is a warning, which fails nothing: arithmetic on money in the
+Kotlin files of an Android app's UI (``money_arithmetic.py``, README
+"Architecture"). Each warning is a line before the last; on GitHub it is a warning
+annotation on its file and line, and the last line counts them.
+
 Standard library only.
 """
 
@@ -53,6 +58,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -342,11 +348,26 @@ def main(argv=None) -> int:
         )
     a = ap.parse_args(argv)
     flags = {k: v for k, v in vars(a).items() if k.startswith("require_")}
-    problems = check(Path(a.root).resolve(), **flags)
+    root = Path(a.root).resolve()
+    problems = check(root, **flags)
+    warned = money_warnings(root)
     for p in problems:
         print(p)
-    print("standards: " + (f"FAILED, {len(problems)} gap(s)" if problems else "OK"))
+    summary = f"FAILED, {len(problems)} gap(s)" if problems else "OK"
+    if warned:
+        summary += f", {len(warned)} warning(s)"
+    print("standards: " + summary)
     return 1 if problems else 0
+
+
+def money_warnings(root: Path) -> list[str]:
+    """Print the warnings, which fail nothing (money_arithmetic.py), and return them."""
+    money = sibling("money_arithmetic")
+    warned = money.warnings(root, tracked(root))
+    on_github = os.environ.get("GITHUB_ACTIONS") == "true"
+    for w in warned:
+        print(money.annotation(w) if on_github else f"warning: {w}")
+    return warned
 
 
 if __name__ == "__main__":
