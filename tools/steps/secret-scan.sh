@@ -68,8 +68,9 @@ docker run --rm -v "$PWD:/repo:ro" -v "$work:/tmpl:ro" -w /repo "$GITLEAKS_IMAGE
   2> "$work/gitleaks.log" || status=$?
 cat "$work/gitleaks.log"
 # gitleaks exits 0 when git itself failed (it logs the error and reports "no leaks found"), so an error
-# line fails the run: a scan that read nothing proves nothing.
-if sed 's/\x1b\[[0-9;]*m//g' "$work/gitleaks.log" | grep -Eq '^[^ ]+ (ERR|FTL) '; then
+# line fails the run: a scan that read nothing proves nothing. grep -q is not in a pipeline: it exits at
+# the first match, and under pipefail that SIGPIPE would fail sed even when the line was found (SC2337).
+if grep -Eq '^[^ ]+ (ERR|FTL) ' < <(sed 's/\x1b\[[0-9;]*m//g' "$work/gitleaks.log"); then
   echo "::error::gitleaks reported an error (above), so the scan proves nothing"
   exit 1
 fi
