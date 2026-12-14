@@ -21,10 +21,10 @@ jobs:
   # with more than one package writes it (the standards README, "Layering contracts and the reuse report"). `reuse`
   # never fails: on a pull request the job summary says what the change wrote twice. `glossary` fails when
   # docs/GLOSSARY.md is not what docs/terms.yaml gives, and passes without a terms file (the README, "The glossary").
-  # The job is the project's own, so it names its runner and its time limit: `runs-on: [self-hosted, linux]` for a
-  # self-hosted runner, as in any job. The runner needs Docker.
+  # The job is the project's own, so it names its runner and its time limit. CI_RUNNER is that label; unset, the
+  # job runs on ubuntu-latest (the README, "CI_RUNNER"). The runner needs Docker.
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       # A self-hosted runner keeps its workspace: this takes back the files a container of the job before left
@@ -71,19 +71,20 @@ jobs:
   #   uses: murphy360/standards/.github/workflows/type-check.yml@v3
   #   with:
   #     install-command: pip install -r requirements.txt  # what the code imports, so that pyright sees it
+  #     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
   #     # language: typescript  # instead: npm ci, then tsc --noEmit with the project's tsconfig.json
   test:
     uses: murphy360/standards/.github/workflows/test-docker.yml@v3
     with:
       command: "pytest -q"
-      # runs-on: '["self-hosted", "linux"]'   # a self-hosted runner: a JSON list of its labels
+      runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
   image:
     needs: [checks, test]
     uses: murphy360/standards/.github/workflows/image.yml@v3
     with:
       image: my-service
       push: ${{ github.event_name != 'pull_request' }}
-      # runs-on: '["self-hosted", "linux"]'   # the merge job's and the amd64 build's runner
+      runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
       # arm64: false   # amd64 alone, for a project with no arm64 runner (the standards README, "Self-hosted runners")
     permissions:
       contents: read
@@ -94,7 +95,7 @@ jobs:
     name: result
     if: always()
     needs: [checks, test, image]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Every job that ran passed
