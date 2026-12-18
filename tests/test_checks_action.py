@@ -851,7 +851,10 @@ def test_the_ruff_check_reads_the_lint_of_a_checks_step(tmp_path):
 def test_the_template_has_one_checks_job_that_is_the_projects_own():
     job = TEMPLATE.split("\n  checks:\n", 1)[1].split("\n  test:\n", 1)[0]
     lines = [line for line in job.splitlines() if not line.lstrip().startswith("#")]
-    assert lines[:2] == ["    runs-on: ubuntu-latest", "    timeout-minutes: 15"]
+    assert lines[:2] == [
+        "    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}",
+        "    timeout-minutes: 15",
+    ]
     uses = [line.split("uses: ")[1].split("@")[0] for line in lines if "uses: " in line]
     assert uses == [
         "murphy360/standards/actions/take-ownership",  # before the checkout
@@ -859,8 +862,8 @@ def test_the_template_has_one_checks_job_that_is_the_projects_own():
         "murphy360/standards/actions/checks",
     ]
     assert "runs-on: '[" not in job  # no JSON list: the job names its runner
-    # the reusable workflows' jobs take one, as an input
-    assert '      # runs-on: \'["self-hosted", "linux"]\'' in TEMPLATE
+    # the reusable workflows take the same variable, as an input
+    assert "      runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}" in TEMPLATE
     assert "    needs: [checks, test, image]\n" in TEMPLATE
     assert fleet.has_result_job(TEMPLATE)
     # every input a project may want is there to uncomment
