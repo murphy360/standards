@@ -25,6 +25,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "standards-check.yml"
 SECTIONS = [
     "## Problem",
     "## What to build",
+    "## App or UI update",
     "## Acceptance",
     "## For the implementer",
     "### Read first",
