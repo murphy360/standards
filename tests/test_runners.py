@@ -15,6 +15,9 @@ from test_selftest import ci_jobs, reusable
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
+TEMPLATE = (ROOT / "templates" / "ci.yml").read_text()
+# Unset, or empty, the `||` is ubuntu-latest: the runner the template named before.
+CI_RUNNER = "${{ vars.CI_RUNNER || 'ubuntu-latest' }}"
 RUNS_ON = (
     "${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) "
     "|| inputs.runs-on }}"
@@ -40,6 +43,30 @@ def steps_of(lines: list[str]) -> list[str]:
         elif steps and line.startswith("        "):
             steps[-1] += line.strip() + "\n"
     return steps
+
+
+def test_every_template_job_takes_its_runner_from_ci_runner():
+    """The template's jobs read CI_RUNNER. Unset, the expression is ubuntu-latest."""
+    jobs = ci_jobs(TEMPLATE)
+    assert list(jobs) == ["checks", "test", "image", "result"]
+    for name in ("checks", "result"):
+        runs = [line for line in jobs[name] if line.startswith("    runs-on:")]
+        assert runs == [f"    runs-on: {CI_RUNNER}"], name
+    for name in ("test", "image"):
+        runs = [line for line in jobs[name] if line.startswith("      runs-on:")]
+        assert runs == [f"      runs-on: {CI_RUNNER}"], name
+    # uncommenting types keeps the same runner
+    types = TEMPLATE.split("  # types:\n", 1)[1].split("\n  test:\n", 1)[0]
+    assert f"#     runs-on: {CI_RUNNER}\n" in types
+    readme = (ROOT / "README.md").read_text().split("\n### CI_RUNNER\n", 1)[1]
+    section = readme.split("\n### ", 1)[0]
+    assert CI_RUNNER in section
+    assert "ubuntu-latest" in section
+    assert "own registered runner" in section
+    assert "public repository" in section
+    assert "fork" in section
+    assert "hosted runners" in section
+    assert "single label" in section
 
 
 def test_every_reusable_workflow_takes_runs_on():

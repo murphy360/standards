@@ -58,7 +58,8 @@ stay workflows.
 
 Every reusable workflow takes `runs-on`: GitHub's `ubuntu-latest` by default, or a JSON list of labels for a
 self-hosted runner (`'["ci", "X64"]'`). A private project pays for hosted minutes, and each job is billed at least one
-minute however short, so a project with its own runners passes them here ("Self-hosted runners", below). A job that
+minute however short, so a project with its own runners passes them here ("Self-hosted runners", below).
+`templates/ci.yml` reads the repository variable `CI_RUNNER`, so one setting moves every job. A job that
 uses the actions is the project's own: it names its runner as any job does, and `actions/take-ownership` is its first
 step.
 
@@ -79,11 +80,40 @@ the action runs the tools beside it.
 ## Self-hosted runners
 
 A private project that runs out of hosted minutes, or wants its CI near its own machines, runs the same workflows on
-its own runners. Nothing in the project changes but the runner it names.
+its own runners. `templates/ci.yml` reads the runner from one repository variable, so the jobs move together.
 
-- **Labels.** Pass `runs-on` to each reusable workflow as a JSON list of the runner's labels, in quotes:
+### CI_RUNNER
+
+Set the repository variable `CI_RUNNER` to one runner label, for example `self-hosted` or a label you registered the
+runner with. Every job in the template runs on it.
+
+```yaml
+runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+```
+
+`checks` and `result` use that line as their own `runs-on`. `test`, `image` and the commented-out `types` job pass
+the same expression as the `runs-on` input of the workflow they call. `checks` already starts with
+`actions/take-ownership`, which a self-hosted runner needs before its checkout.
+
+Leave the variable unset and the expression is `ubuntu-latest`, so the jobs stay on GitHub's hosted runners.
+
+- **One label.** The value is a single label. A job that needs several labels, or a different
+  runner from the rest, sets its own `runs-on` instead: a JSON list for a reusable workflow
+  (`'["self-hosted", "linux"]'`), or a normal `runs-on:` line for a job of the project's own. The arm64 build of
+  `image.yml` stays on `ubuntu-24.04-arm` until the project passes `arm64: false` or `arm64-runner`.
+- **A personal account.** Each repository needs its own registered runner, and its own `CI_RUNNER`. A runner
+  registered on a user account belongs to that one repository. An organization can register one runner and share
+  it with its repositories.
+- **A public repository stays on hosted runners.** A pull request from a fork can run its code on the runner the
+  workflow names. On a self-hosted runner that code runs on your machine. Leave `CI_RUNNER` unset on a public
+  repository.
+
+### When a job names its own runner
+
+- **Labels.** Pass `runs-on` to a reusable workflow as a JSON list of the runner's labels, in quotes:
   `runs-on: '["self-hosted", "linux"]'`. A single label is a plain string (`runs-on: my-runner`). A job of the
-  project's own, such as `checks`, writes its `runs-on:` line as any job does, with no JSON string.
+  project's own, such as `checks`, writes its `runs-on:` line as any job does, with no JSON string. `CI_RUNNER` is
+  the label for every job; this is how one job names a different runner.
 - **Every job reads it.** In `image.yml`, `runs-on` is the merge job's runner and the amd64 build's;
   `amd64-runner` (default: empty, so `runs-on`) and `arm64-runner` (default `ubuntu-24.04-arm`) name a build's
   own runner, as a label or a JSON list.
@@ -98,8 +128,8 @@ its own runners. Nothing in the project changes but the runner it names.
 - **Shared machine.** The runners of one machine share its Docker and its `/tmp`. `test-docker.yml` tags its test
   image for the job alone and removes it at the end; `image.yml` passes its digests as job outputs, so nothing of
   one run is left for the next.
-- **The runner needs** Docker, git, bash and `jq` (the merge job). The tools are fetched from GitHub at the commit
-  the workflow was called at, so the runner reaches github.com.
+- **The runner needs** Docker, git, bash and `jq` (the merge job, and the template's `result` job). The tools are
+  fetched from GitHub at the commit the workflow was called at, so the runner reaches github.com.
 - **Artifacts.** A self-hosted runner's minutes are free, but its artifacts still count against the account's
   Actions storage quota, and once that is full every upload fails. The workflows here upload none: `image.yml`
   hands each digest to its merge job as a job output. A project's own upload sets a short `retention-days`, and
@@ -113,7 +143,7 @@ its steps are the standard's actions:
 
 ```yaml
   checks:
-    runs-on: ubuntu-latest   # or [self-hosted, linux]: the job's own line, no JSON string
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}   # unset: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: murphy360/standards/actions/take-ownership@v3
@@ -457,7 +487,8 @@ A new Python project starts from the template repository, `gh repo create <name>
 murphy360/template-python`, which already holds the steps below. An existing project takes them by hand:
 
 1. Copy `templates/ci.yml` to `.github/workflows/ci.yml` and keep the jobs that apply. Its `checks` job runs the
-   quick checks ("One job runs the quick checks", above). Every check runs in full by default: until a template
+   quick checks ("One job runs the quick checks", above). Set the repository variable `CI_RUNNER` to run the jobs
+   on your own runner ("CI_RUNNER", above). Every check runs in full by default: until a template
    below is in, the step turns its check off (`check-pr-template: false`, and so on).
 2. Copy `templates/dependabot.yml` to `.github/dependabot.yml`; `standards-check` names any ecosystem left out.
 3. Copy `templates/AGENTS.md` to `AGENTS.md` and `templates/CLAUDE.md` to `CLAUDE.md`. In `AGENTS.md`, fill in
