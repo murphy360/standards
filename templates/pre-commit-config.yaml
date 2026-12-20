@@ -1,6 +1,6 @@
 # Copy to .pre-commit-config.yaml at the repository root. Every hook pinned to a commit SHA, its version in a
 # comment, at the pins the workflows use: ruff format at the standard's default ruff; shellcheck at
-# shell-lint.yml's (0.11.0); actionlint at actionlint.yml's (1.7.12); gitleaks at secret-scan.yml's (8.30.1), built
+# shell-lint.yml's (0.12.0); actionlint at actionlint.yml's (1.7.12); gitleaks at secret-scan.yml's (8.30.1), built
 # from source at that commit, so a staged secret stops the commit; and the code rules python-lint runs, from
 # murphy360/standards itself, so that what passes here passes CI.
 # A project that pins its own ruff (`ruff==<version>` in requirements-dev.txt) sets the ruff-pre-commit rev to the
@@ -35,7 +35,7 @@ repos:
       - id: layering  # the project's .importlinter contracts; passes when there is none
       - id: glossary  # writes docs/GLOSSARY.md from docs/terms.yaml; passes when there is none
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: 745eface02aef23e168a8afb6b5737818efbea95  # v0.11.0.1 (shellcheck 0.11.0)
+    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # v0.12.0.1 (shellcheck 0.12.0)
     hooks:
       - id: shellcheck
   - repo: https://github.com/rhysd/actionlint
