@@ -706,7 +706,7 @@ def test_no_workflow_names_an_image_itself():
             if "docker run" not in line or line.lstrip().startswith("#"):
                 continue
             named = re.search(
-                r'"(\$(?:image|GITLEAKS_IMAGE|\{IMAGE_TAG\})'
+                r'"(\$(?:image|GITLEAKS_IMAGE|IMAGE_TAG|\{IMAGE_TAG\})'
                 r'|\$\{\{ steps\.image\.outputs\.tag \}\})"',
                 line,
             )
