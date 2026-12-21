@@ -12,7 +12,7 @@ set -euo pipefail
 : "${TRIVY_IGNORE_UNFIXED:=true}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 image="$(sh "$here/../image-ref.sh" trivy)"
-args=(image --severity "$TRIVY_SEVERITY" --exit-code 1)
+args=(image --severity "$TRIVY_SEVERITY" --exit-code 1 --skip-version-check)
 if [ "$TRIVY_IGNORE_UNFIXED" = true ]; then
   args+=(--ignore-unfixed)
 fi

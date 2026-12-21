@@ -367,6 +367,7 @@ def test_trivy_image_scan_asks_trivy_with_the_inputs(tmp_path, stubs):
         "CRITICAL",
         "--exit-code",
         "1",
+        "--skip-version-check",
         "ghcr.io/org/svc@sha256:abc",
     ]
 

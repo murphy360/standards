@@ -1,0 +1,6 @@
+# zizmor reads this file when the checks action runs zizmor on .github/workflows and actions.
+# self-repository: this repository's ci.yml calls local reusable workflows with uses: ./...
+# actionlint 1.7.12 does not accept GitHub's uses: $/... syntax yet; drop this rule when it does.
+rules:
+  self-repository:
+    disable: true
