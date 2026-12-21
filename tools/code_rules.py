@@ -153,7 +153,7 @@ def tracked_sources(root: Path, paths: tuple[str, ...] = ()) -> list[str]:
         f
         for f in tracked_files(root)
         if f.endswith(SUFFIXES)
-        and "/vendor/" not in f
+        and "/vendor/" not in f"/{f}"
         and "node_modules" not in f
         and in_paths(f, paths)
     )
@@ -210,7 +210,10 @@ def ruff_findings(
         )
     found = []
     for f in json.loads(res.stdout or "[]"):
-        rel = Path(f["filename"]).resolve().relative_to(root.resolve()).as_posix()
+        try:
+            rel = Path(f["filename"]).resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:
+            continue  # a symlink that resolves outside the repository
         if keep is not None and rel not in keep:
             continue
         place = f.get("location") or {}
@@ -329,7 +332,7 @@ def prettier_unformatted(root: Path, paths: tuple[str, ...]) -> list[str]:
         for f in tracked_files(root)
         if f.endswith(PRETTIER_SUFFIXES)
         and "node_modules" not in f
-        and "/vendor/" not in f
+        and "/vendor/" not in f"/{f}"
         and in_paths(f, paths)
         and (root / f).is_file()
     )

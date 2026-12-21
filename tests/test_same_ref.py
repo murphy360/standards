@@ -211,3 +211,14 @@ def test_this_repositorys_own_ci_passes_no_ref():
     assert "uses: ./.github/workflows/python-lint.yml" in text
     assert "uses: ./.github/workflows/standards-check.yml" in text
     assert "standards-ref" not in text
+
+
+@pytest.mark.parametrize("name", ("image", "test-docker"))
+def test_image_and_test_docker_fetch_tools_from_the_workflow_commit_alone(name):
+    """These two declare no standards-ref: a missing workflow SHA is an error."""
+    text = workflow(name)
+    assert "STANDARDS_REF" not in text
+    assert "standards-ref" not in text
+    shell = tools_shell(name)
+    assert 'ref="$WORKFLOW_SHA"' in shell
+    assert "job.workflow_sha is empty" in shell

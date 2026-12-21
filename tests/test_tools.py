@@ -73,6 +73,55 @@ def run(root: Path, *args: str) -> int:
 # the file-size limit
 
 
+def test_top_level_vendor_is_not_a_tracked_source(tmp_path):
+    """``vendor/`` at the root is vendored code, as ``web/vendor/`` already was."""
+    root = repo(
+        tmp_path,
+        {
+            "vendor/foo.py": DIRTY,
+            "web/vendor/bar.py": DIRTY,
+            "src/ok.py": "x = 1\n",
+            "vendor.py": "x = 1\n",
+        },
+    )
+    files = rules.tracked_sources(root)
+    assert "vendor/foo.py" not in files
+    assert "web/vendor/bar.py" not in files
+    assert "src/ok.py" in files
+    assert "vendor.py" in files  # a file of that name is not a vendor directory
+
+
+def test_ruff_findings_skips_a_symlink_that_resolves_outside_the_root(
+    tmp_path, monkeypatch
+):
+    """A symlink out of the tree used to crash ``relative_to`` with ValueError."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / "lib.py"
+    target.write_text(DIRTY)
+    root = repo(tmp_path / "repo", {"ok.py": "x = 1\n"})
+    (root / "link.py").symlink_to(target)
+    payload = json.dumps(
+        [
+            {
+                "filename": str(root / "link.py"),
+                "location": {"row": 1, "column": 9},
+                "code": "B006",
+                "message": "mutable",
+            }
+        ]
+    )
+
+    class Result:
+        returncode = 0
+        stdout = payload
+        stderr = ""
+
+    monkeypatch.setattr(rules.subprocess, "run", lambda *a, **k: Result())
+    monkeypatch.setattr(rules, "ruff_cmd", lambda: ["ruff"])
+    assert rules.ruff_findings(root) == []
+
+
 def test_file_sizes_and_test_files(tmp_path):
     root = repo(
         tmp_path,
@@ -615,6 +664,31 @@ def test_standards_check_finds_every_gap(tmp_path):
     assert standards.check(root) == [
         ".github/dependabot.yml does not watch docker in /app"
     ]
+
+
+def test_dependabot_entries_reads_a_block_sequence_of_directories():
+    """``directories:`` as a YAML block sequence, not only as ``[a, b]``."""
+    text = (
+        "version: 2\nupdates:\n"
+        "  - package-ecosystem: pip\n"
+        "    directories:\n"
+        "      - /apps/api\n"
+        '      - "/apps/web"\n'
+        "      # a comment between items\n"
+        "\n"
+        "      - /apps/jobs/\n"
+        "    schedule: {interval: weekly}\n"
+        "  - package-ecosystem: npm\n"
+        "    directories: [/frontend, /admin]\n"
+    )
+    entries = standards.dependabot_entries(text)
+    assert entries == {
+        ("pip", "/apps/api"),
+        ("pip", "/apps/web"),
+        ("pip", "/apps/jobs"),
+        ("npm", "/frontend"),
+        ("npm", "/admin"),
+    }
 
 
 # the pull request template and pre-commit config checks: opt-in in v2.1.0, on by

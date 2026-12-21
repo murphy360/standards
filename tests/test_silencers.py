@@ -640,10 +640,11 @@ def test_vendored_code_and_files_outside_paths_are_not_read(tmp_path, capsys):
         "src/run.sh": UNQUOTED,
         "tools/run.sh": UNQUOTED,
         "web/vendor/run.sh": UNQUOTED,
+        "vendor/run.sh": UNQUOTED,
         "node_modules/x/a.test.js": "it.only('a', () => {});\n",
     }
     root = repo(tmp_path, files)
-    assert run(root, "--paths", "src", "web", "node_modules") == 1
+    assert run(root, "--paths", "src", "web", "vendor", "node_modules") == 1
     out = capsys.readouterr().out
     assert out.count("silencer: ") == 1 and "silencer: src/run.sh:2: " in out
     assert out.endswith(", 1 silencer(s))\n")

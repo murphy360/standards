@@ -26,9 +26,14 @@ class FakeApi:
     def call(self, method, path, body=None):
         self.calls.append((method, path, body))
         if path.startswith("/releases"):
+            page = 1
+            for part in path.split("?", 1)[-1].split("&"):
+                if part.startswith("page="):
+                    page = int(part.split("=", 1)[1])
+            start = (page - 1) * 100
             return [
                 {"tag_name": t, "prerelease": p, "draft": False}
-                for t, p in self.releases
+                for t, p in self.releases[start : start + 100]
             ]
         if path.startswith("/git/ref/tags/"):
             sha = self.tags.get(path.rsplit("/", 1)[1])
@@ -108,6 +113,40 @@ def test_no_ci_run_at_all_leaves_the_tag():
     api = FakeApi({"v2": OLD, "v2.4.0": NEW}, [("v2.4.0", False)], {})
     code, line = release(api, "v2.4.0")
     assert code == 1 and "no finished `result` run on bbbbbbb after 0 s" in line
+
+
+def test_a_failed_result_is_waited_out_while_a_rerun_is_going():
+    """An earlier failed ``result`` does not fail the wait while a re-run is going."""
+    api = FakeApi({"v2": OLD, "v2.4.0": NEW}, [("v2.4.0", False)])
+    replies = [
+        [("completed", "failure"), ("in_progress", None)],
+        [("completed", "failure"), ("queued", None)],
+        [("completed", "failure"), ("completed", "success")],
+    ]
+    api.checks = {}
+    real = api.call
+
+    def call(method, path, body=None):
+        if path.startswith("/commits/"):
+            runs = replies.pop(0)
+            return {"check_runs": [{"status": s, "conclusion": c} for s, c in runs]}
+        return real(method, path, body)
+
+    api.call = call
+    slept = []
+    assert mm.ci_passed(api, NEW, 60, sleep=slept.append) == (True, "")
+    assert slept == [mm.POLL_S, mm.POLL_S]
+
+
+def test_published_tags_reads_past_the_first_page():
+    older = [(f"v2.{i}.0", False) for i in range(100)]
+    api = FakeApi(
+        {"v2": OLD, "v2.99.0": NEW, "v2.100.0": NEW},
+        [*older, ("v2.100.0", False)],
+    )
+    assert "v2.100.0" in mm.published_tags(api)
+    assert release(api, "v2.99.0") == (0, "v2.99.0 is older than v2.100.0: v2 stays")
+    assert api.tags["v2"] == OLD
 
 
 def test_a_ci_run_still_going_is_waited_for():

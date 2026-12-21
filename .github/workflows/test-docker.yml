@@ -44,18 +44,15 @@ jobs:
         run: |
           repository="${WORKFLOW_REPOSITORY:-murphy360/standards}"
           ref="$WORKFLOW_SHA"
-          if [ -z "$ref" ] && [ -n "$STANDARDS_REF" ]; then
-            ref="$STANDARDS_REF"
-            echo "::warning::GitHub did not name this workflow's commit (job.workflow_sha is empty): the tools come from standards-ref, $ref"
-          elif [ -z "$ref" ]; then
-            echo "::error::GitHub did not name this workflow's commit (job.workflow_sha is empty). Pass standards-ref: the ref this workflow is called at."
+          if [ -z "$ref" ]; then
+            echo "::error::GitHub did not name this workflow's commit (job.workflow_sha is empty)."
             exit 1
           fi
           rm -rf standards
           git init -q standards
           git -C standards fetch -q --no-tags --depth=1 "$SERVER_URL/$repository" "$ref"
           git -C standards checkout -q --detach FETCH_HEAD
-          echo "standards tools: $repository@$(git -C standards rev-parse HEAD) (${WORKFLOW_REF:-standards-ref $ref})"
+          echo "standards tools: $repository@$(git -C standards rev-parse HEAD) (${WORKFLOW_REF:-$ref})"
       - name: Take ownership of the previous job's files (a self-hosted runner)
         if: runner.environment == 'self-hosted'
         working-directory: ${{ github.workspace }}

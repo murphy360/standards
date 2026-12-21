@@ -352,7 +352,7 @@ def problems(root: Path, tracked: set[str], a) -> list[str]:
     it is from the size limit.
     """
     files = sorted(
-        f for f in tracked if "/vendor/" not in f and "node_modules" not in f
+        f for f in tracked if "/vendor/" not in f"/{f}" and "node_modules" not in f
     )
     out = ignore_problems(root, files)
     if a.eslint and a.no_inline_config:  # python-lint does not read JavaScript

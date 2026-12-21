@@ -86,12 +86,17 @@ def major_for(tag: str, prerelease: bool, published: list[str]) -> tuple[str, st
 
 def published_tags(api: Api) -> list[str]:
     """The tags of the published releases that are not pre-releases."""
-    releases = api.call("GET", "/releases?per_page=100") or []
-    return [
-        r["tag_name"]
-        for r in releases
-        if not r.get("draft") and not r.get("prerelease")
-    ]
+    tags, page = [], 1
+    while True:
+        releases = api.call("GET", f"/releases?per_page=100&page={page}") or []
+        tags += [
+            r["tag_name"]
+            for r in releases
+            if not r.get("draft") and not r.get("prerelease")
+        ]
+        if len(releases) < 100:
+            return tags
+        page += 1
 
 
 def commit_of(api: Api, tag: str) -> str:
@@ -109,10 +114,12 @@ def ci_passed(api: Api, sha: str, wait_s: int, sleep=time.sleep) -> tuple[bool, 
     deadline = time.monotonic() + wait_s
     while True:
         runs = api.call("GET", f"/commits/{sha}/check-runs?check_name={CHECK}") or {}
-        done = [r for r in runs.get("check_runs", []) if r.get("status") == "completed"]
+        found = runs.get("check_runs", [])
+        done = [r for r in found if r.get("status") == "completed"]
         if any(r.get("conclusion") == "success" for r in done):
             return True, ""
-        if done:
+        pending = [r for r in found if r.get("status") in ("queued", "in_progress")]
+        if done and not pending:
             return False, f"`{CHECK}` did not pass on {sha[:7]}"
         if time.monotonic() >= deadline:
             return False, f"no finished `{CHECK}` run on {sha[:7]} after {wait_s} s"

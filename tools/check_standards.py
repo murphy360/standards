@@ -102,27 +102,50 @@ def needed_ecosystems(files: list[str]) -> set[tuple[str, str]]:
     return out
 
 
+def _dependabot_directory(raw: str) -> str:
+    """A Dependabot directory as the check stores it: no trailing slash."""
+    return raw.strip(" \"'").rstrip("/") or "/"
+
+
 def dependabot_entries(text: str) -> set[tuple[str, str]]:
     """(ecosystem, directory) pairs a dependabot.yml declares.
 
-    A small parser, so no YAML library is needed.
+    A small parser, so no YAML library is needed. ``directories:`` is read both
+    as an inline list and as a block sequence.
     """
     out, eco = set(), None
-    for line in text.splitlines():
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
         m = re.match(r'\s*-?\s*package-ecosystem:\s*["\']?([\w-]+)', line)
         if m:
             eco = m.group(1)
+            i += 1
             continue
         m = re.match(r'\s*directory:\s*["\']?([^"\'\s#]+)', line)
         if m and eco:
-            out.add((eco, m.group(1).rstrip("/") or "/"))
+            out.add((eco, _dependabot_directory(m.group(1))))
         m = re.match(r"\s*directories:\s*\[(.*)\]", line)
         if m and eco:
             out |= {
-                (eco, d.strip(" \"'").rstrip("/") or "/")
+                (eco, _dependabot_directory(d))
                 for d in m.group(1).split(",")
                 if d.strip()
             }
+        elif eco and re.match(r"\s*directories:\s*(?:#.*)?$", line):
+            i += 1
+            while i < len(lines):
+                item = re.match(r'\s*-\s*["\']?([^"\'\s#]+)', lines[i])
+                if not item:
+                    if lines[i].strip() and not lines[i].lstrip().startswith("#"):
+                        break
+                    i += 1
+                    continue
+                out.add((eco, _dependabot_directory(item.group(1))))
+                i += 1
+            continue
+        i += 1
     return out
 
 

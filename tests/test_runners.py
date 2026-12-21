@@ -10,7 +10,7 @@ can leave arm64 out. These tests read the files only, with no YAML library.
 import re
 from pathlib import Path
 
-from test_same_ref import CHECKS, tools_shell
+from test_same_ref import tools_shell
 from test_selftest import ci_jobs, reusable
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -144,9 +144,14 @@ def test_the_action_takes_ownership_from_the_workspace():
 
 def test_the_container_jobs_fetch_the_tools_as_the_check_workflows_do():
     """test-docker and image fetch the tools only for take-ownership, so only on a
-    self-hosted runner, with the shell every check workflow runs."""
+    self-hosted runner, from the commit the workflow was called at."""
     for name in ("test-docker", "image"):
-        assert tools_shell(name) == tools_shell(CHECKS[0]), name
+        # These two declare no standards-ref, so their fetch step names the
+        # workflow commit alone. The rest of the step is the check workflows'.
+        shell = tools_shell(name)
+        assert 'ref="$WORKFLOW_SHA"' in shell
+        assert "STANDARDS_REF" not in shell
+        assert "standards-ref" not in shell
         step = text(f"{name}.yml").split(
             "- name: The standards' tools, from the commit this workflow was called at\n",
             1,
