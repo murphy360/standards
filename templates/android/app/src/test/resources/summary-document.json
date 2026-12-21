@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "as_of": "2026-01-15T14:00:00Z",
+  "as_of_display": "15 Jan 2026, 14:00 UTC",
+  "figures": [
+    {"id": "cash", "label": "Cash", "display": "$1,000.00", "unit": "USD"},
+    {"id": "holdings", "label": "Holdings", "display": "$250.00", "unit": "USD"},
+    {"id": "total", "label": "Total", "display": "$1,250.00", "unit": "USD"}
+  ],
+  "consistency": {"ok": true, "failures": []}
+}
