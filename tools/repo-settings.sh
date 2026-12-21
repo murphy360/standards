@@ -142,8 +142,9 @@ PY
 
   if [ "$dry_run" -eq 0 ]; then
     existing_id="$(
-      gh api "repos/$repo/rulesets" \
-        --jq ".[] | select(.name == \"$name\") | .id" 2>/dev/null || true
+      gh api "repos/$repo/rulesets" 2>/dev/null \
+        | jq -r --arg name "$name" '.[] | select(.name == $name) | .id' \
+        | head -n 1
     )"
   fi
 

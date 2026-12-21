@@ -32,6 +32,7 @@ jobs:
       - uses: murphy360/standards/actions/take-ownership@v3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0  # the secret scan reads the commits of the change, so it needs the history
       - uses: murphy360/standards/actions/checks@v3
         with:
@@ -99,7 +100,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Every job that ran passed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
-          echo '${{ toJSON(needs) }}' > needs.json
+          echo "$NEEDS_JSON" > needs.json
           cat needs.json
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' needs.json

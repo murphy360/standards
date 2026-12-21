@@ -149,6 +149,7 @@ its steps are the standard's actions:
       - uses: murphy360/standards/actions/take-ownership@v3
       - uses: actions/checkout@<commit SHA>  # <version>
         with:
+          persist-credentials: false
           fetch-depth: 0     # the secret scan reads the commits of the change
       - uses: murphy360/standards/actions/checks@v3
         with:
