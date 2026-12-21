@@ -8,7 +8,7 @@ rules.
 
 | Path | What it is |
 |---|---|
-| `actions/checks` | the quick checks as one step of a project's own job: `standards-check`, the lint (`python-lint` or `node-lint`), `shell-lint`, `actionlint` and `secret-scan`, each the check the reusable workflow of that name runs, with the same inputs, and `layering`, `reuse` and `glossary`, which are the action's alone; `checks` names which run; every one runs, also after one failed, and the step fails at the end ("One job runs the quick checks", below) |
+| `actions/checks` | the quick checks as one step of a project's own job: `standards-check`, the lint (`python-lint` or `node-lint`), `shell-lint`, `actionlint` and `secret-scan`, each the check the reusable workflow of that name runs, with the same inputs, and `layering`, `reuse` and `glossary`, which are the action's alone; `zizmor` and `hadolint` are opt-in, off the default list until v4; `checks` names which run; every one runs, also after one failed, and the step fails at the end ("One job runs the quick checks", below) |
 | `actions/take-ownership` | the first step of a project's own job, before the checkout: on a self-hosted runner it takes back the files a previous job's containers left in the workspace; on a GitHub-hosted runner it does nothing |
 | `.github/workflows/standards-check.yml` | Fails a project that lacks a `.github/dependabot.yml` covering its ecosystems, pins an action to anything but a commit SHA, or has no instruction file (`AGENTS.md`, or a `CLAUDE.md` alone); six more checks run by default, each with a `check-*` input that turns it off: the pull request template, the pre-commit config, the ticket template, the agent settings, one ruff version, and `check-templates`, which fails a project whose copy of the shared text of `AGENTS.md` fell behind the template, whose `CLAUDE.md` does not import the `AGENTS.md` beside it, or whose CI has no job named `result` |
 | `.github/workflows/python-lint.yml` | ruff with the project's config plus the standard's rules, no `# noqa`, every silencer with its reason, and the file-size limit (`tools/code_rules.py`), on every file; `format-check: true` adds `ruff format --check`; `paths` limits it to some directories; it lints with the ruff the project pins (`project-ruff: false` takes the standard's default) |
@@ -18,10 +18,10 @@ rules.
 | `.github/workflows/actionlint.yml` | actionlint on the project's workflows, pinned by digest |
 | `.github/workflows/secret-scan.yml` | gitleaks, pinned by digest, on the commits of a pull request or a push; `full-history: true` scans every commit. A finding names the file, the line and the rule, never the secret |
 | `.github/workflows/test-docker.yml` | builds the project's image and runs its tests inside it |
-| `.github/workflows/image.yml` | multi-arch image (amd64 and arm64 on native runners, or amd64 alone with `arm64: false`) pushed to ghcr.io as one manifest list |
+| `.github/workflows/image.yml` | multi-arch image (amd64 and arm64 on native runners, or amd64 alone with `arm64: false`) pushed to ghcr.io as one manifest list; `scan: true` runs trivy on each architecture's build before push (or on a PR build), with `scan-severity` and `scan-ignore-unfixed` |
 | `tools/code_rules.py` | the code rules: every file is clean, on every run; each finding printed with its line, rule and fix; every skip, xfail, type ignore and the like carries its reason, and is counted (`--no-silencers` leaves that out); `--eslint` adds the project's ESLint and `--prettier` adds `prettier --check`. CI runs it, and a project runs it as a pre-commit hook |
 | `tools/run_checks.py` | what `actions/checks` runs: each check the step names, whatever the one before it did, then a line per check and the highest exit code; on GitHub a log group per check, an error annotation per failed check and a table in the job summary |
-| `tools/steps/` | the shell of each check step, one script each (`standards-check.sh`, `code-rules.sh`, `shell-lint.sh`, `actionlint.sh`, `secret-scan.sh`, `take-ownership.sh`): the reusable workflow and the action run the same file, and the tests run that file |
+| `tools/steps/` | the shell of each check step, one script each (`standards-check.sh`, `code-rules.sh`, `shell-lint.sh`, `actionlint.sh`, `zizmor.sh`, `hadolint.sh`, `secret-scan.sh`, `trivy-image-scan.sh`, `take-ownership.sh`): the reusable workflow and the action run the same file where both exist, and the tests run that file |
 | `tools/layering.py` | the `layering` check: the project's layering contracts, in import-linter's `.importlinter` shape, checked with Python's own `ast`; a broken contract fails, every allowed import names its ticket, and one that no longer happens fails; no `.importlinter`, nothing to check ("Layering contracts and the reuse report", below) |
 | `tools/reuse_report.py` | the `reuse` check: names defined in more than one file and blocks of eight lines or more written twice; on a pull request the job summary says what the change added; it never fails |
 | `tools/glossary.py` | the `glossary` check: `docs/GLOSSARY.md` is what `docs/terms.yaml` gives, and no name is defined twice; `--write` makes the page; `--undefined` lists the bold terms of the docs that no term defines (a report; `--strict` fails on them); no terms file, nothing to check ("The glossary", below) |
@@ -30,7 +30,7 @@ rules.
 | `.pre-commit-hooks.yaml` | the code rules as pre-commit hooks: `code-rules` is what `python-lint` runs and `code-rules-node` is what `node-lint` runs; `layering` is what the `layering` check runs, and `glossary` writes the page the `glossary` check checks. pre-commit installs this repository (`pyproject.toml`: the modules under `tools/` and the pinned ruff) into the hook's own environment, so a project installs nothing |
 | `tools/check_standards.py` | the checks `standards-check` runs; six of them have a flag that turns one off (`--no-require-pr-template`, `--no-require-pre-commit`, `--no-require-ticket-template`, `--no-require-current-templates`, `--no-require-agent-settings`, `--no-require-one-ruff-version`) |
 | `tools/ruff_version.py` | which ruff a project is linted with: the `ruff-version` input, the project's own pin, or the standard's default, which is written once, in `pyproject.toml` (also with `project-ruff: false`). The lint workflows install ruff with it and `code_rules.py` imports it, so CI and the hook choose the same way |
-| `tools/images/`, `tools/image-ref.sh` | the images the workflows run (shellcheck, actionlint, gitleaks, alpine), each by tag and digest in a Dockerfile of its own, where Dependabot updates them; the script reads one for a workflow |
+| `tools/images/`, `tools/image-ref.sh` | the images the workflows run (shellcheck, actionlint, gitleaks, zizmor, hadolint, trivy and alpine), each by tag and digest in a Dockerfile of its own, where Dependabot updates them; the script reads one for a workflow |
 | `tools/sync_templates.py` | brings a project's copy of the templates up to date: rewrites the shared text of its `AGENTS.md` (or `CLAUDE.md`) from the template and touches nothing else; `--check` changes nothing and exits 1 if something would change; `--to-agents-md` moves a project's instructions from `CLAUDE.md` to `AGENTS.md`; `--all` also copies the templates the project lacks ("Staying current", below) |
 | `tools/agent_app.py` | gives each agent its own GitHub identity (a GitHub App): the link that creates it, a one-hour token, the commit author lines |
 | `tools/repo-settings.sh` | applies a repository's settings and its branch ruleset (below), and turns on GitHub's secret scanning and push protection where GitHub offers them; `--dry-run` prints what it would send |
@@ -171,7 +171,9 @@ its steps are the standard's actions:
   checks'. A name that is no check fails the step too, and the others still run.
 - **The inputs are the workflows'.** Same names and same defaults: `paths`, `format-check`, `working-directory`,
   `no-inline-config`, `silencers`, `project-ruff`, `ruff-version`, `python-version`, `node-version`, the six
-  `check-*` inputs of standards-check, `shellcheck-version`, `actionlint-version` and `full-history`. Every check runs
+  `check-*` inputs of standards-check, `shellcheck-version`, `actionlint-version`, `zizmor-version`, `hadolint-version`
+  and `full-history`. `zizmor` and `hadolint` are not in the default list in v3; name them in `checks` to try them
+  before v4 turns them on by default. Every check runs
   in full by default: an input set to `false` turns one part off, with the reason beside it. Where this page says an input goes on `python-lint`, on `node-lint` or in `standards-check`'s
   `with:`, the `checks` step takes it the same way. `working-directory` is the lint's, and `layering`, `reuse` and
   `glossary` run there too: the other checks run in the root of the checkout. `reuse` reads `paths` as the lint
@@ -180,7 +182,8 @@ its steps are the standard's actions:
   tools of the ref it names: nothing is fetched a second time, and nothing is added to the workspace.
 - **The checkout is the project's.** It fetches the whole history (`fetch-depth: 0`), because the secret scan
   reads the commits of the change. A shallow checkout fails the secret scan, which says what to set.
-- **The runner needs** Docker, git and bash: shellcheck, actionlint and gitleaks run from their images.
+- **The runner needs** Docker, git and bash: shellcheck, actionlint, gitleaks, and the opt-in zizmor and hadolint
+  checks run from their images.
 - **What stays a job of its own.** `type-check`, `test-docker` and `image` install or build, so each is still a
   reusable workflow, and `result` needs them beside `checks`.
 
@@ -408,10 +411,11 @@ passes, and the log says there is no glossary to check and where terms go.
   - *The standard's default ruff* is written once, in this repository's `pyproject.toml`
     (`tools/ruff_version.py` reads it). A new default reaches every project that pins none at once, so it moves
     only with a release that says so.
-  - *shellcheck, actionlint, gitleaks and alpine* run as container images. Each is named by tag and digest in a
-    Dockerfile of its own under `tools/images/`, which Dependabot's docker ecosystem reads. Dependabot reads no
-    image in a `run:` step and no `docker://` reference in a workflow. `shellcheck-version` and
-    `actionlint-version` still take another release, by its tag.
+  - *shellcheck, actionlint, gitleaks, zizmor, hadolint, trivy and alpine* run as container images. Each is named
+    by tag and digest in a Dockerfile of its own under `tools/images/`, which Dependabot's docker ecosystem reads.
+    Dependabot reads no image in a `run:` step and no `docker://` reference in a workflow. `shellcheck-version`,
+    `actionlint-version`, `zizmor-version` and `hadolint-version` still take another release, by its tag. `trivy` is
+    opt-in through `image.yml`'s `scan` inputs; it stays off by default.
   - *One ruff, locally and in CI.* The `code-rules` hook runs the release the project pins, as the lint does: it
     installs that release into its own environment on the first run. `standards-check` fails a project whose ruff
     versions differ: its pins, its `ruff-pre-commit` rev, what its `code-rules` hook runs and what its lint jobs run

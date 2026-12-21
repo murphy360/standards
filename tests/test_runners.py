@@ -157,7 +157,12 @@ def test_the_container_jobs_fetch_the_tools_as_the_check_workflows_do():
             "- name: The standards' tools, from the commit this workflow was called at\n",
             1,
         )[1]
-        assert step.startswith("        if: runner.environment == 'self-hosted'\n")
+        if name == "image":
+            assert step.startswith(
+                "        if: runner.environment == 'self-hosted' || inputs.scan\n"
+            )
+        else:
+            assert step.startswith("        if: runner.environment == 'self-hosted'\n")
 
 
 def test_nothing_is_kept_in_the_shared_tmp():

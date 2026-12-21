@@ -1,0 +1,4 @@
+# trivy, as image.yml runs it when scan is true: one image, named by tag and digest. Dependabot moves both (the
+# docker entry for /tools/images in .github/dependabot.yml). Nothing is built from this file: tools/image-ref.sh
+# reads the FROM line.
+FROM aquasec/trivy:0.68.1@sha256:a93fd67162843c0f749002af9245fe9a2e5edc41445bd71d3949c803e95ef05b

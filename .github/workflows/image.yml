@@ -22,6 +22,9 @@ on:
       amd64-runner: {type: string, default: "", description: "the amd64 build's runner, a label or a JSON list (default: runs-on)"}
       arm64-runner: {type: string, default: "ubuntu-24.04-arm", description: "the arm64 build's runner, a label or a JSON list"}
       arm64: {type: boolean, default: true, description: "also build arm64; false: amd64 alone, with the same tags and outputs"}
+      scan: {type: boolean, default: false, description: "run trivy on the built image for this architecture before the push step finishes (or after a PR build)"}
+      scan-severity: {type: string, default: "CRITICAL,HIGH", description: "trivy: severities that fail the scan, as a comma-separated list"}
+      scan-ignore-unfixed: {type: boolean, default: true, description: "trivy: ignore vulnerabilities with no fix yet"}
       build-record-retention-days: {type: number, default: 2, description: "days GitHub keeps each build record artifact (*.dockerbuild); the repository's setting is 90 by default"}
     outputs:
       digest: {description: "the manifest list digest", value: "${{ jobs.merge.outputs.digest }}"}
@@ -59,7 +62,7 @@ jobs:
       # the standards' tools (take-ownership.sh) from the commit this workflow was called at, into the runner's temp
       # directory. A GitHub-hosted runner starts clean, so it skips both.
       - name: The standards' tools, from the commit this workflow was called at
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' || inputs.scan
         working-directory: ${{ runner.temp }}
         env:
           WORKFLOW_REPOSITORY: ${{ fromJSON(toJSON(job)).workflow_repository }}
@@ -96,7 +99,9 @@ jobs:
           file: ${{ inputs.file }}
           target: ${{ inputs.target }}
           platforms: linux/${{ matrix.arch }}
-          outputs: ${{ inputs.push && format('type=image,name=ghcr.io/{0}/{1},push-by-digest=true,name-canonical=true,push=true', github.repository_owner, inputs.image) || 'type=cacheonly' }}
+          load: ${{ inputs.scan && !inputs.push }}
+          tags: ${{ inputs.scan && !inputs.push && format('ghcr.io/{0}/{1}:scan', github.repository_owner, inputs.image) || '' }}
+          outputs: ${{ inputs.push && format('type=image,name=ghcr.io/{0}/{1},push-by-digest=true,name-canonical=true,push=true', github.repository_owner, inputs.image) || (inputs.scan && 'type=docker') || 'type=cacheonly' }}
           cache-from: type=gha,scope=${{ inputs.image }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image }}-${{ matrix.arch }}
       - name: Keep the digest for the manifest
@@ -106,6 +111,25 @@ jobs:
           ARCH: ${{ matrix.arch }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: echo "$ARCH=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Scan the image for vulnerabilities
+        if: inputs.scan
+        env:
+          SCAN_PUSH: ${{ inputs.push }}
+          SCAN_OWNER: ${{ github.repository_owner }}
+          SCAN_IMAGE: ${{ inputs.image }}
+          SCAN_DIGEST: ${{ steps.build.outputs.digest }}
+          SCAN_SEVERITY: ${{ inputs.scan-severity }}
+          SCAN_IGNORE_UNFIXED: ${{ inputs.scan-ignore-unfixed }}
+        run: |
+          if [ "$SCAN_PUSH" = true ]; then
+            ref="ghcr.io/${SCAN_OWNER}/${SCAN_IMAGE}@${SCAN_DIGEST}"
+          else
+            ref="ghcr.io/${SCAN_OWNER}/${SCAN_IMAGE}:scan"
+          fi
+          export TRIVY_IMAGE_REF="$ref"
+          export TRIVY_SEVERITY="$SCAN_SEVERITY"
+          export TRIVY_IGNORE_UNFIXED="$SCAN_IGNORE_UNFIXED"
+          bash "$RUNNER_TEMP/standards/tools/steps/trivy-image-scan.sh"
   merge:
     if: inputs.push
     needs: build

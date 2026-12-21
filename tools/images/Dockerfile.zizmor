@@ -1,0 +1,4 @@
+# zizmor, as the checks action runs it when a project names zizmor in checks: one image, named by tag and digest.
+# Dependabot moves both (the docker entry for /tools/images in .github/dependabot.yml). Nothing is built from this
+# file: tools/image-ref.sh reads the FROM line.
+FROM ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516

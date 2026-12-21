@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
 WORKFLOWS = ROOT / ".github" / "workflows"
 STEPS = ROOT / "tools" / "steps"
 IMAGES = ROOT / "tools" / "images"
@@ -28,6 +29,8 @@ CHECKS = (
     "actionlint",
     "secret-scan",
 )
+# Step scripts the checks action runs alone; no reusable workflow uses them yet.
+ACTION_ONLY_STEPS = frozenset({"zizmor.sh", "hadolint.sh"})
 TOOLS_STEP = "- name: The standards' tools, from the commit this workflow was called at"
 RUN_RE = re.compile(r"^\s+(?:- )?run: (.*)$", re.MULTILINE)
 SCRIPT_RUN_RE = re.compile(
@@ -165,12 +168,17 @@ def test_every_step_script_is_run_by_a_workflow_and_by_bash():
     assert [p.name for p in scripts] == [
         "actionlint.sh",
         "code-rules.sh",
+        "hadolint.sh",
         "secret-scan.sh",
         "shell-lint.sh",
         "standards-check.sh",
         "take-ownership.sh",
+        "trivy-image-scan.sh",
+        "zizmor.sh",
     ]
     for path in scripts:
+        if path.name in ACTION_ONLY_STEPS:
+            continue
         shell = "sh" if path.name == "take-ownership.sh" else "bash"
         assert f'{shell} "$RUNNER_TEMP/standards/tools/steps/{path.name}"' in workflows
         first = path.read_text().splitlines()[0]
@@ -280,6 +288,87 @@ def test_actionlint_runs_its_image_on_the_checkout(repo, stubs):
     assert stubs.run(step("actionlint.sh", "1.7.7"), repo).returncode == 0
     assert "rhysd/actionlint:1.7.7" in stubs.args()
     assert stubs.run(step("actionlint.sh"), repo, STUB_EXIT="1").returncode == 1
+
+
+def test_zizmor_runs_offline_on_workflows_and_actions(repo, stubs):
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    commit(
+        repo,
+        {".github/workflows/ci.yml": "on: push\n", "actions/x/action.yml": "runs:\n"},
+    )
+    res = stubs.run(step("zizmor.sh"), repo)
+    assert res.returncode == 0, res.stderr
+    assert stubs.args() == [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        f"{repo}:/repo:ro",
+        "-w",
+        "/repo",
+        "-e",
+        "ZIZMOR_OFFLINE=1",
+        pinned("zizmor"),
+        "--offline",
+        ".github/workflows",
+        "actions",
+    ]
+    assert stubs.run(step("zizmor.sh"), repo, STUB_EXIT="1").returncode == 1
+
+
+def test_zizmor_passes_without_workflows_or_actions(repo, stubs):
+    assert stubs.run(step("zizmor.sh"), repo).returncode == 0
+    assert not stubs.asked.exists()
+
+
+def test_hadolint_runs_on_tracked_dockerfiles(repo, stubs):
+    commit(repo, {"Dockerfile": "FROM alpine:3\n", "notes.txt": "not a dockerfile\n"})
+    (repo / "Dockerfile.scratch").write_text("FROM scratch\n")
+    res = stubs.run(step("hadolint.sh"), repo)
+    assert res.returncode == 0, res.stderr
+    assert stubs.args() == [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        f"{repo}:/repo:ro",
+        "-w",
+        "/repo",
+        pinned("hadolint"),
+        "Dockerfile",
+    ]
+    assert stubs.run(step("hadolint.sh"), repo, STUB_EXIT="1").returncode == 1
+
+
+def test_hadolint_passes_without_a_dockerfile(repo, stubs):
+    assert stubs.run(step("hadolint.sh"), repo).returncode == 0
+    assert not stubs.asked.exists()
+
+
+def test_trivy_image_scan_asks_trivy_with_the_inputs(tmp_path, stubs):
+    res = stubs.run(
+        ["bash", str(STEPS / "trivy-image-scan.sh")],
+        tmp_path,
+        TRIVY_IMAGE_REF="ghcr.io/org/svc@sha256:abc",
+        TRIVY_SEVERITY="CRITICAL",
+        TRIVY_IGNORE_UNFIXED="false",
+    )
+    assert res.returncode == 0, res.stderr
+    assert stubs.args() == [
+        "run",
+        "--rm",
+        "-v",
+        "/var/run/docker.sock:/var/run/docker.sock",
+        pinned("trivy"),
+        "image",
+        "--severity",
+        "CRITICAL",
+        "--exit-code",
+        "1",
+        "ghcr.io/org/svc@sha256:abc",
+    ]
 
 
 # standards-check.sh

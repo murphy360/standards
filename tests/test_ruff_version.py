@@ -650,7 +650,10 @@ def test_each_image_a_workflow_runs_has_a_dockerfile_dependabot_reads():
         "actionlint": "rhysd/actionlint",
         "alpine": "alpine",
         "gitleaks": "ghcr.io/gitleaks/gitleaks",
+        "hadolint": "hadolint/hadolint",
         "shellcheck": "koalaman/shellcheck",
+        "trivy": "aquasec/trivy",
+        "zizmor": "ghcr.io/zizmorcore/zizmor",
     }
     for path in IMAGES.iterdir():  # Dependabot reads a file named *dockerfile*
         assert path.name.startswith("Dockerfile."), path.name
@@ -660,7 +663,10 @@ def test_each_image_a_workflow_runs_has_a_dockerfile_dependabot_reads():
     assert ("docker", "/tools/images") in entries
 
 
-@pytest.mark.parametrize("name", ["actionlint", "alpine", "gitleaks", "shellcheck"])
+@pytest.mark.parametrize(
+    "name",
+    ["actionlint", "alpine", "gitleaks", "hadolint", "shellcheck", "trivy", "zizmor"],
+)
 def test_the_script_reads_the_reference_from_its_file(name):
     ref, image, tag = pinned_images()[name]
     res = image_ref(name)
