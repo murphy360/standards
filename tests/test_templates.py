@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "tools"))  # the tools import their sibling module
 standards = importlib.import_module("check_standards")
 sync = importlib.import_module("sync_templates")
 fleet_rehearsal = importlib.import_module("fleet_rehearsal")
+yaml_subset = importlib.import_module("yaml_subset")
 
 TEMPLATE = (ROOT / "templates" / sync.template()["name"]).read_text()
 _lines = TEMPLATE.splitlines(keepends=True)
@@ -321,17 +322,46 @@ def test_all_copies_the_templates_a_project_lacks_and_keeps_the_ones_it_has(
         (".github/ISSUE_TEMPLATE/config.yml", "ISSUE_TEMPLATE/config.yml"),
         (".github/pull_request_template.md", "pull_request_template.md"),
         (".pre-commit-config.yaml", "pre-commit-config.yaml"),
+        (".github/release.yml", "release.yml"),
     ):
         assert f"{rel}: was copied from templates/{source}" in out
         assert (root / rel).read_bytes() == (ROOT / "templates" / source).read_bytes()
     assert (root / ".github/dependabot.yml").read_text() == DEPENDABOT  # kept
     assert ".github/dependabot.yml: kept as it is" in out and "--overwrite" in out
-    assert out.endswith("sync_templates: 6 change(s) made\n")
+    assert out.endswith("sync_templates: 7 change(s) made\n")
     assert not (root / "rulesets").exists() and not (root / ".github/rulesets").exists()
     assert sync.main([str(root), "--all", "--overwrite"]) == 0
     template = (ROOT / "templates" / "dependabot.yml").read_text()
     assert (root / ".github/dependabot.yml").read_text() == template
     assert "dependabot.yml: was replaced by" in capsys.readouterr().out
+
+
+def test_all_keeps_a_release_config_the_project_has(tmp_path, capsys):
+    ours = "changelog:\n  categories:\n    - title: All\n      labels: ['*']\n"
+    root = project(tmp_path, {".github/release.yml": ours})
+    assert sync.main([str(root), "--all"]) == 0
+    assert (root / ".github/release.yml").read_text() == ours
+    assert ".github/release.yml: kept as it is" in capsys.readouterr().out
+    assert sync.main([str(root), "--all", "--overwrite"]) == 0
+    template = (ROOT / "templates" / "release.yml").read_bytes()
+    assert (root / ".github/release.yml").read_bytes() == template
+
+
+def test_the_release_config_sorts_by_the_standard_labels():
+    """GitHub's shape: changelog.categories, each a title and its labels."""
+    config = yaml_subset.load((ROOT / "templates" / "release.yml").read_text())
+    assert set(config) == {"changelog"}
+    categories = config["changelog"]["categories"]
+    assert all(set(c) == {"title", "labels"} for c in categories)
+    labels = [label for c in categories for label in c["labels"]]
+    standard = ["breaking", "feat", "fix", "deploy", "docs", "ci", "dependencies"]
+    assert labels == [*standard, "*"]  # breaking first: the first match wins
+    assert categories[-1]["labels"] == ["*"]
+
+
+def test_this_repository_keeps_the_release_config_it_hands_out():
+    here = (ROOT / ".github" / "release.yml").read_bytes()
+    assert here == (ROOT / "templates" / "release.yml").read_bytes()
 
 
 def test_all_does_not_add_a_second_pull_request_template(tmp_path, capsys):

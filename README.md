@@ -38,6 +38,7 @@ rules.
 | `templates/ci.yml` | a project's CI: one `checks` job for the quick checks, the test and image workflows, one run per ref, a fixed-name `result` job to require |
 | `templates/eslint.config.mjs` | the ESLint config a TypeScript project starts from |
 | `templates/dependabot.yml` | Dependabot for actions, pip, docker and npm, weekly and grouped |
+| `templates/release.yml` | the sections of GitHub's generated release notes, by pull request label (`breaking`, `feat`, `fix`, `deploy`, `docs`, `ci`, `dependencies`), copied to `.github/release.yml`; this repository keeps the same file ("Versions", below) |
 | `templates/AGENTS.md` | the one instruction file, which every agent tool reads: how work arrives, worktrees, Docker tests, the definition of done; the shared text sits between two marker comments, so a tool can compare and rewrite it |
 | `templates/CLAUDE.md` | Claude Code's import of that file, `@AGENTS.md`, and nothing else ("Which tools read `AGENTS.md`", below) |
 | `templates/pull_request_template.md` | the pull request body from "Definition of done" |
@@ -48,6 +49,7 @@ rules.
 | `templates/claude/guard.py` | the guard, copied to `.claude/guard.py`: it refuses `git stash`, a push to the default branch, a reset onto another commit, an admin merge, `--no-verify` and a forced push, says what to do instead, and runs `pre-commit run --all-files` before a push |
 | `templates/rulesets/main.json` | the branch ruleset `tools/repo-settings.sh` applies: pull request required, linear history, no force push, the `result` job required; the owner can merge a pull request past a failed check, and nobody can push to main directly |
 | `templates/rulesets/version-tags.json` | the tag ruleset `tools/repo-settings.sh` applies: only the owner can create, move or delete a `v*` tag |
+| `docs/versioning.md` | the versioning and release standard for a project: SemVer or CalVer, what makes a patch, a minor or a major, the deprecation window, deployer `Note:` lines, and GitHub Releases as the changelog |
 | `tests/fixtures/` | the three small projects (Node, Python, Docker) this repository's own CI runs `node-lint`, `python-lint` (with the newer ruff the Python project pins), `type-check`, `test-docker` and `image` on, so every workflow runs here before a tag moves |
 
 The five quick checks (standards-check, python-lint or node-lint, shell-lint, actionlint, secret-scan) exist twice:
@@ -555,7 +557,7 @@ The title and "This project" are outside them. Two things keep a project's copy 
 - **The sync tool.** `python3 <standards>/tools/sync_templates.py <checkout>` rewrites the text between the markers
   from the template and touches nothing outside them. It prints what it changed. `--check` changes nothing and
   exits 1 if something would change. `--all` also copies the pull request template, the pre-commit config,
-  `dependabot.yml` and the issue templates (`ticket.md` and `config.yml`, when the project has no issue template
+  `dependabot.yml`, `release.yml` and the issue templates (`ticket.md` and `config.yml`, when the project has no issue template
   of its own) when the project lacks them; an existing file is kept unless `--overwrite` is given. The
   rulesets are not copied: `tools/repo-settings.sh` applies them. `<standards>` is a checkout at the version the
   project's CI calls: `git clone --depth 1 --branch v3 https://github.com/murphy360/standards /tmp/standards`.
@@ -741,6 +743,8 @@ and moves `vX` there (`vX.0.0` creates `vX`). It moves nothing for a fix to an o
 the tag where it was, when CI did not pass. Its token comes from the release App, whose id is the `RELEASE_APP_ID`
 variable and whose key is the `RELEASE_APP_KEY` secret of the `release` environment (only `v*` tags may use it).
 Running the workflow by hand is a dry run: it says what a release of the tag you give would move.
+The release notes are GitHub's, sorted by `.github/release.yml` (`templates/release.yml`): no `CHANGELOG.md`.
+How a project numbers and releases its own versions is in [docs/versioning.md](docs/versioning.md).
 A change is compatible when no adopter's next ordinary pull request newly fails under it. The step before a release
 is the rehearsal: `python3 tools/fleet.py --run-tools <ref>` runs the new tools, as they are at `<ref>`, against
 every repository that calls the standard's workflows.
