@@ -16,7 +16,7 @@ build-backend = "hatchling.build"
 name = "murphy360-standards"
 version = "3.2.2"  # the release this commit belongs to: the release pull request moves it (AGENTS.md)
 requires-python = ">=3.12"
-dependencies = ["ruff==0.17.7"]
+dependencies = ["ruff==0.17.8"]
 
 [project.scripts]
 code-rules = "code_rules:main"
