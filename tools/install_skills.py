@@ -205,7 +205,11 @@ def main(argv=None, skills: Path = SKILLS) -> int:
         print(f"install_skills: no skills under {skills}", file=sys.stderr)
         return 2
     targets = a.target or ([] if a.dir else ["all"])
-    dirs = list(dict.fromkeys([*target_dirs(targets, Path.home()), *(a.dir or [])]))
+    extra: list[Path] = a.dir or []
+    dirs: list[Path] = []
+    for directory in [*target_dirs(targets, Path.home()), *extra]:
+        if directory not in dirs:
+            dirs.append(directory)
     run = Run()
     for directory in dirs:
         if a.uninstall:
