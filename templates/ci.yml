@@ -83,13 +83,20 @@ jobs:
     with:
       command: "pytest -q"
       runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+      # cpus: "2"  # the test container and its builder use at most two CPUs (a shared machine; default: no limit)
+  # The image is built and pushed after a merge, on the push to main. A pull request does not build it: `test` has
+  # already built the same Dockerfile up to its test target, and result counts a skipped job as passed. A project
+  # whose final stage breaks often sets the repository variable IMAGE_ON_PULL_REQUEST to true, and its pull requests
+  # build the image again without pushing it (the standards README, "Self-hosted runners").
   image:
+    if: github.event_name != 'pull_request' || vars.IMAGE_ON_PULL_REQUEST == 'true'
     needs: [checks, test]
     uses: murphy360/standards/.github/workflows/image.yml@v3
     with:
       image: my-service
       push: ${{ github.event_name != 'pull_request' }}
       runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+      # cpus: "2"  # each build's builder uses at most two CPUs (a shared machine; default: no limit)
       # arm64: false   # amd64 alone, for a project with no arm64 runner (the standards README, "Self-hosted runners")
       # scan: true  # trivy on the built image per architecture (default false); scan-severity and scan-ignore-unfixed
       #             # match image.yml's inputs

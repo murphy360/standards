@@ -168,6 +168,7 @@ def test_every_step_script_is_run_by_a_workflow_and_by_bash():
     assert [p.name for p in scripts] == [
         "actionlint.sh",
         "code-rules.sh",
+        "cpu-limit.sh",
         "hadolint.sh",
         "secret-scan.sh",
         "shell-lint.sh",
@@ -370,6 +371,51 @@ def test_trivy_image_scan_asks_trivy_with_the_inputs(tmp_path, stubs):
         "--skip-version-check",
         "ghcr.io/org/svc@sha256:abc",
     ]
+
+
+# cpu-limit.sh
+
+
+def _cpu_limit(tmp_path: Path, cpus: str):
+    output = tmp_path / "github-output"
+    output.write_text("")
+    res = subprocess.run(
+        ["bash", str(STEPS / "cpu-limit.sh")],
+        cwd=tmp_path,
+        env={**os.environ, "CPUS": cpus, "GITHUB_OUTPUT": str(output)},
+        capture_output=True,
+        text=True,
+    )
+    return res, output.read_text()
+
+
+@pytest.mark.parametrize(
+    ("cpus", "quota"), [("2", "200000"), ("1.5", "150000"), ("0.01", "1000")]
+)
+def test_cpu_limit_gives_the_builder_the_cfs_pair(tmp_path, cpus, quota):
+    """The docker-container driver takes cpu-period and cpu-quota, not cpus."""
+    res, output = _cpu_limit(tmp_path, cpus)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert output == (
+        "driver-opts<<CPU_LIMIT_EOF\n"
+        "cpu-period=100000\n"
+        f"cpu-quota={quota}\n"
+        "CPU_LIMIT_EOF\n"
+    )
+
+
+def test_cpu_limit_unset_sets_no_driver_option(tmp_path):
+    res, output = _cpu_limit(tmp_path, "")
+    assert res.returncode == 0, res.stderr
+    assert output == "driver-opts=\n"
+
+
+@pytest.mark.parametrize("cpus", ["two", "-1", "2,5", "0", "0.001", "1 "])
+def test_cpu_limit_refuses_what_is_not_a_number_of_cpus(tmp_path, cpus):
+    res, output = _cpu_limit(tmp_path, cpus)
+    assert res.returncode == 1
+    assert "::error::cpus must be" in res.stdout
+    assert output == ""
 
 
 # standards-check.sh
