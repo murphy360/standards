@@ -12,6 +12,7 @@ from pathlib import Path
 
 from test_same_ref import tools_shell
 from test_selftest import ci_jobs, reusable
+from test_steps import _run_script_bodies
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -182,8 +183,13 @@ def test_artifacts_are_short_lived():
 
 def test_test_docker_tags_its_image_per_job_and_removes_it():
     test_docker = text("test-docker.yml")
-    assert test_docker.count("${{ steps.image.outputs.tag }}") == 3  # build, run, rm
-    assert "test-image:${{ github.sha }}\n" not in test_docker
+    assert "IMAGE_TAG: ${{ steps.image.outputs.tag }}" in test_docker
+    assert "WORKDIR: ${{ inputs.workdir }}" in test_docker
+    assert "COMMAND: ${{ inputs.command }}" in test_docker
     assert (
-        'run: docker image rm "${{ steps.image.outputs.tag }}" || true\n' in test_docker
-    )
+        "tags: ${{ steps.image.outputs.tag }}" in test_docker
+    )  # build-push-action, not run:
+    assert 'docker image rm "${IMAGE_TAG}"' in test_docker
+    for body in _run_script_bodies(test_docker):
+        assert "${{ inputs." not in body
+        assert "${{ steps." not in body

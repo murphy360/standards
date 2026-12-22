@@ -17,6 +17,21 @@ RULESET = ROOT / "templates" / "rulesets" / "main.json"
 TAG_RULESET = ROOT / "templates" / "rulesets" / "version-tags.json"
 PRE_COMMIT = ROOT / "templates" / "pre-commit-config.yaml"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+RULESET_LOOKUP_STUB = """#!/bin/sh
+# Logs calls; answers ruleset list lookup for a name with quotes in it.
+body=""
+case " $* " in *" --input "*) body="$(cat)" ;; esac
+printf '%s %s\\n' "$*" "$(printf '%s' "$body" | tr -d ' \\n')" >> "$GH_LOG"
+case "$*" in
+  *repos/example-owner/example-repo/rulesets*)
+    printf '%s\\n' '[{"id": 77, "name": "main \\"break\\" jq"}]'
+    ;;
+  *)
+    echo '[]'
+    ;;
+esac
+"""
+
 GH_STUB = """#!/bin/sh
 # Stands in for gh: logs each call, and refuses the calls whose body holds $GH_REFUSE,
 # as GitHub refuses secret scanning on a private repository of a personal account.
@@ -146,6 +161,35 @@ def test_release_app_is_let_past_tag_rulesets_only():
     assert run("owner/repo", "--dry-run", "--release-app", "x").returncode == 1
 
 
+def test_ruleset_lookup_treats_the_name_as_data_not_jq_code(tmp_path):
+    evil_name = 'main "break" jq'
+    ruleset = tmp_path / "evil.json"
+    ruleset.write_text(json.dumps({"name": evil_name, "rules": []}))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(RULESET_LOOKUP_STUB)
+    (bin_dir / "gh").chmod(0o755)
+    log = tmp_path / "gh.log"
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "GH_CONFIG_DIR": str(tmp_path / "no-login"),
+        "GH_LOG": str(log),
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "example-owner/example-repo", "--ruleset", str(ruleset)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    assert (
+        "--method PUT repos/example-owner/example-repo/rulesets/77" in log.read_text()
+    )
+    assert "Ruleset 'main \"break\" jq'" in res.stdout
+
+
 def test_ruleset_can_be_given_more_than_once(tmp_path):
     paths = []
     for name in ("first", "second"):
@@ -214,3 +258,40 @@ def test_pre_commit_config_names_the_tools_it_pins():
     hooks = ("ruff-format", "shellcheck", "actionlint-docker", "gitleaks")
     for hook_id in (*hooks, "code-rules"):
         assert f"id: {hook_id}\n" in text
+
+
+RULESET_LIST_FAILS_STUB = """#!/bin/sh
+# Logs calls; the ruleset list fails (no access), every other call answers [].
+body=""
+case " $* " in *" --input "*) body="$(cat)" ;; esac
+printf '%s %s\\n' "$*" "$(printf '%s' "$body" | tr -d ' \\n')" >> "$GH_LOG"
+case "$*" in
+  "api repos/example-owner/example-repo/rulesets") exit 1 ;;
+esac
+echo '[]'
+"""
+
+
+def test_a_ruleset_list_that_fails_still_creates_the_ruleset(tmp_path):
+    ruleset = tmp_path / "main.json"
+    ruleset.write_text(json.dumps({"name": "main", "rules": []}))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(RULESET_LIST_FAILS_STUB)
+    (bin_dir / "gh").chmod(0o755)
+    log = tmp_path / "gh.log"
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "GH_CONFIG_DIR": str(tmp_path / "no-login"),
+        "GH_LOG": str(log),
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "example-owner/example-repo", "--ruleset", str(ruleset)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "--method POST repos/example-owner/example-repo/rulesets" in log.read_text()

@@ -13,7 +13,11 @@
 # CODE_RULES_PROJECT_RUFF and CODE_RULES_RUFF_VERSION reach the tool through the environment (ruff_version.py).
 #
 # It runs in the directory the lint checks, inside the project's checkout, and exits as code_rules.py does.
-set -e
+set -euo pipefail
+: "${FORMAT_CHECK:=}"
+: "${NO_INLINE_CONFIG:=}"
+: "${SILENCERS:=}"
+: "${PATHS:=}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 case "${1:-}" in
   python)

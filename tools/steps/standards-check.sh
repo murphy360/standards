@@ -7,7 +7,13 @@
 #   CHECK_PR_TEMPLATE=false standards-check.sh     # check_standards.py --no-require-pr-template
 #
 # It runs in the root of the project's checkout and exits as tools/check_standards.py does.
-set -e
+set -euo pipefail
+: "${CHECK_PR_TEMPLATE:=}"
+: "${CHECK_PRE_COMMIT_CONFIG:=}"
+: "${CHECK_TICKET_TEMPLATE:=}"
+: "${CHECK_TEMPLATES:=}"
+: "${CHECK_AGENT_SETTINGS:=}"
+: "${CHECK_RUFF_VERSION:=}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 args=()
 [ "$CHECK_PR_TEMPLATE" != false ] || args+=(--no-require-pr-template)
