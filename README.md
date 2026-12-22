@@ -798,3 +798,8 @@ GH_TOKEN="$(gh auth token)" docker run --rm -e GH_TOKEN \
     git config --global --add safe.directory /standards &&
     python tools/fleet.py --run-tools <ref>'
 ```
+
+## Licence and security
+
+PolyForm Noncommercial 1.0.0 (`LICENSE`): free for any non-commercial use; commercial use is not licensed.
+Report a vulnerability privately, as `SECURITY.md` says.
