@@ -366,7 +366,10 @@ def tag_commit(version: str) -> str | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    refs = dict(reversed(line.split("\t")) for line in res.stdout.splitlines())
+    refs: dict[str, str] = {}
+    for line in res.stdout.splitlines():
+        sha, _, ref = line.partition("\t")
+        refs[ref] = sha
     sha = refs.get(f"{tag}^{{}}") or refs.get(tag)  # an annotated tag, peeled
     return sha if sha and re.fullmatch(r"[0-9a-f]{40}", sha) else None
 
