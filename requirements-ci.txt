@@ -1,0 +1,4 @@
+# This repository's own CI tools, where Dependabot's pip watch moves them (ci.yml installs this file).
+# Not ruff: the default ruff is written once, in pyproject.toml.
+pytest==9.2.0
+pre-commit==4.7.0
