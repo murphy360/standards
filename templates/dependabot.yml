@@ -10,14 +10,18 @@ updates:
     cooldown: {default-days: 7}
     groups:
       actions: {patterns: ["*"]}
+      actions-security: {applies-to: security-updates, patterns: ["*"]}  # security fixes: one pull request too
   - package-ecosystem: pip                 # pyproject.toml / requirements*.txt
     directory: /
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
     groups:
       python: {patterns: ["*"], exclude-patterns: ["ruff"]}  # ruff comes alone: its pull request shows what it finds
+      python-security: {applies-to: security-updates, patterns: ["*"]}
   - package-ecosystem: docker              # base images in Dockerfiles (list each directory that has one)
     directory: /
+    groups:
+      docker-security: {applies-to: security-updates, patterns: ["*"]}
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
   - package-ecosystem: npm                 # package.json (the directory that holds it)
@@ -26,3 +30,4 @@ updates:
     cooldown: {default-days: 7}
     groups:
       javascript: {patterns: ["*"]}
+      javascript-security: {applies-to: security-updates, patterns: ["*"]}

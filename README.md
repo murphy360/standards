@@ -33,11 +33,11 @@ rules.
 | `tools/images/`, `tools/image-ref.sh` | the images the workflows run (shellcheck, actionlint, gitleaks, zizmor, hadolint, trivy and alpine), each by tag and digest in a Dockerfile of its own, where Dependabot updates them; the script reads one for a workflow |
 | `tools/sync_templates.py` | brings a project's copy of the templates up to date: rewrites the shared text of its `AGENTS.md` (or `CLAUDE.md`) from the template and touches nothing else; `--check` changes nothing and exits 1 if something would change; `--to-agents-md` moves a project's instructions from `CLAUDE.md` to `AGENTS.md`; `--all` also copies the templates the project lacks, the agent settings and `CODEOWNERS` included ("Staying current", below) |
 | `tools/agent_app.py` | gives each agent its own GitHub identity (a GitHub App): the link that creates it, a one-hour token (`--repo` limits it to one repository), the commit author lines |
-| `tools/repo-settings.sh` | applies a repository's settings and its branch ruleset (below), turns on GitHub's secret scanning and push protection where GitHub offers them, and syncs the standard labels (`templates/labels.json`): it creates a missing one and updates a changed one, and never deletes a label; `--labels <path>` syncs another file, `--no-labels` skips them; `--dry-run` prints what it would send |
+| `tools/repo-settings.sh` | applies a repository's settings and its branch ruleset (below), turns on GitHub's secret scanning and push protection where GitHub offers them, and syncs the standard labels (`templates/labels.json`): it creates a missing one and updates a changed one, and never deletes a label; `--labels <path>` syncs another file, `--no-labels` skips them. After the rulesets it runs "Update branch" on each open pull request whose head has no run of a required check (`result`), so none is left BLOCKED. It warns when the repository has no `.github/dependabot.yml`, or one with no security-update group. `--dry-run` prints what it would send and changes nothing: it reads the open pull requests to list the ones it would update |
 | `tools/fleet.py` | the fleet report: one row per repository, with the version of the standard it follows and what it lacks; `--run-tools <ref>` is the rehearsal before a release ("The fleet report", below) |
 | `templates/ci.yml` | a project's CI: one `checks` job for the quick checks, the test and image workflows, one run per ref, a fixed-name `result` job to require |
 | `templates/eslint.config.mjs` | the ESLint config a TypeScript project starts from |
-| `templates/dependabot.yml` | Dependabot for actions, pip, docker and npm, weekly and grouped |
+| `templates/dependabot.yml` | Dependabot for actions, pip, docker and npm, weekly and grouped; security updates are grouped too (`applies-to: security-updates`), one pull request per ecosystem, not one per package |
 | `templates/release.yml` | the sections of GitHub's generated release notes, by pull request label (`breaking`, `feat`, `fix`, `deploy`, `docs`, `ci`, `dependencies`), copied to `.github/release.yml`; this repository keeps the same file ("Versions", below) |
 | `templates/AGENTS.md` | the one instruction file, which every agent tool reads: how work arrives, worktrees, Docker tests, the definition of done; the shared text sits between two marker comments, so a tool can compare and rewrite it |
 | `templates/CLAUDE.md` | Claude Code's import of that file, `@AGENTS.md`, and nothing else ("Which tools read `AGENTS.md`", below) |
@@ -551,7 +551,8 @@ murphy360/template-python`, which already holds the steps below. An existing pro
 9. With `format-check: true`, Python files must be formatted too. Re-format everything once, in one `ruff format`
    pull request that changes nothing else, so a review sees that it is only layout.
 10. `tools/repo-settings.sh <owner>/<repo>` (`--dry-run` first): squash merge only, auto-merge and "Update branch"
-    on, Dependabot security updates on, secret scanning and push protection on where GitHub offers them, and the
+    on, the head branch deleted after a merge, Dependabot security updates on, secret scanning and push protection
+    on where GitHub offers them, and the
     branch and tag rulesets (`templates/rulesets/main.json`,
     `templates/rulesets/version-tags.json`) applied to the repository. The branch ruleset requires the code
     owner's review (step 14).

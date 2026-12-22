@@ -1,14 +1,16 @@
 """tools/repo-settings.sh and the templates it applies.
 
-``--dry-run`` never calls ``gh``, so the script's own behaviour is tested without
-network access or a real token; only its printed plan is checked. Where a test needs
-GitHub's answer, a stub ``gh`` stands first on the PATH and no login is in reach.
+A stub ``gh`` stands first on the PATH and no login is in reach, so the script is
+tested without network access or a real token. ``--dry-run`` only reads (the open
+pull requests and the Dependabot config), and its stub refuses any call that would
+change something; only the printed plan is checked.
 """
 
 import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ TAG_RULESET = ROOT / "templates" / "rulesets" / "version-tags.json"
 LABELS = ROOT / "templates" / "labels.json"
 RELEASE = ROOT / "templates" / "release.yml"
 PRE_COMMIT = ROOT / "templates" / "pre-commit-config.yaml"
+DEPENDABOT = ROOT / "templates" / "dependabot.yml"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 RULESET_LOOKUP_STUB = """#!/bin/sh
 # Logs calls; answers ruleset list lookup for a name with quotes in it.
@@ -39,11 +42,36 @@ esac
 GH_STUB = """#!/bin/sh
 # Stands in for gh: logs each call, and refuses the calls whose body holds $GH_REFUSE,
 # as GitHub refuses secret scanning on a private repository of a personal account.
+# With $GH_READ_ONLY set, every call that would change something is refused.
 body=""
 case " $* " in *" --input "*) body="$(cat)" ;; esac
 printf '%s %s\\n' "$*" "$(printf '%s' "$body" | tr -d ' \\n')" >> "$GH_LOG"
 case "$*" in
-  *"--method"*) ;;
+  *"--method"*)
+    [ -z "$GH_READ_ONLY" ] || { echo "gh: a dry run sent a change" >&2; exit 1; }
+    ;;
+  *"/contents/.github/dependabot.y"*)
+    # the Dependabot config: the file $GH_DEPENDABOT, or none (HTTP 404)
+    [ -n "$GH_DEPENDABOT" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$GH_DEPENDABOT"
+    exit 0
+    ;;
+  *"/pulls?"*)
+    # the open pull requests: $GH_PULLS, or a failure with $GH_PULLS_FAIL
+    [ -z "$GH_PULLS_FAIL" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    printf '%s' "${GH_PULLS:-[]}"
+    exit 0
+    ;;
+  *"/check-runs"*)
+    # a head named in $GH_NO_RESULT has no run of the check; any other has one
+    sha="${*#*commits/}"
+    sha="${sha%%/*}"
+    case " $GH_NO_RESULT " in
+      *" $sha "*) echo '{"total_count": 0, "check_runs": []}' ;;
+      *) echo '{"total_count": 1, "check_runs": [{"name": "result"}]}' ;;
+    esac
+    exit 0
+    ;;
   *"/labels"*)
     # the label list: $GH_LABELS, or a failure with $GH_LABELS_FAIL
     [ -z "$GH_LABELS_FAIL" ] || { echo "gh: HTTP 502" >&2; exit 1; }
@@ -61,19 +89,55 @@ esac
 """
 
 
+def stub_env(tmp: Path, **extra_env: str) -> dict[str, str]:
+    """A PATH with the stub ``gh`` first, no login in reach, and its log in ``tmp``."""
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(GH_STUB)
+    (bin_dir / "gh").chmod(0o755)
+    return {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "HOME": str(tmp),  # no login in reach, whatever gh this finds
+        "GH_CONFIG_DIR": str(tmp / "no-login"),
+        "GH_LOG": str(tmp / "gh.log"),
+        "GH_REFUSE": "nothing-is-refused",
+        "GH_LABELS_FAIL": "",
+        "GH_DEPENDABOT": str(DEPENDABOT),
+        **extra_env,
+    }
+
+
+def run_logged(*args: str, **extra_env: str) -> tuple[subprocess.CompletedProcess, str]:
+    """The script against the read-only stub ``gh``, and the calls it made."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = stub_env(Path(tmp), GH_READ_ONLY="1", **extra_env)
+        res = subprocess.run(
+            ["bash", str(SCRIPT), *args],
+            check=False,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+        log = Path(env["GH_LOG"])
+        return res, log.read_text() if log.exists() else ""
+
+
 def run(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True)
+    return run_logged(*args)[0]
 
 
-def test_dry_run_plans_every_call_without_invoking_gh():
-    res = run("murphy360/standards", "--dry-run")
+def test_dry_run_plans_every_call_and_sends_none():
+    res, log = run_logged("murphy360/standards", "--dry-run")
     assert res.returncode == 0, res.stderr
+    assert "--method" not in log  # only reads reached gh
     out = res.stdout
     assert "DRY RUN: gh api --method PATCH repos/murphy360/standards" in out
     assert '"allow_squash_merge": true' in out
     assert '"allow_merge_commit": false' in out
     assert '"allow_auto_merge": true' in out
     assert '"allow_update_branch": true' in out
+    assert '"delete_branch_on_merge": true' in out
     assert (
         "DRY RUN: gh api --method PUT repos/murphy360/standards/vulnerability-alerts"
         in out
@@ -104,20 +168,8 @@ def run_with_stub_gh(
     tmp_path, refuse: str, *args: str, **extra_env: str
 ) -> tuple[subprocess.CompletedProcess, str]:
     """The script for real, against a stub ``gh`` that refuses some calls."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text(GH_STUB)
-    (bin_dir / "gh").chmod(0o755)
-    log = tmp_path / "gh.log"
-    env = {
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "HOME": str(tmp_path),  # no login in reach, whatever gh this finds
-        "GH_CONFIG_DIR": str(tmp_path / "no-login"),
-        "GH_LOG": str(log),
-        "GH_REFUSE": refuse,
-        "GH_LABELS_FAIL": "",
-        **extra_env,
-    }
+    env = stub_env(tmp_path, GH_REFUSE=refuse, **extra_env)
+    log = Path(env["GH_LOG"])
     res = subprocess.run(
         ["bash", str(SCRIPT), "example-owner/example-repo", *args],
         env=env,
@@ -478,3 +530,116 @@ def test_a_ruleset_list_that_fails_still_creates_the_ruleset(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert "--method POST repos/example-owner/example-repo/rulesets" in log.read_text()
+
+
+# open pull requests whose head has no run of the required "result" check get
+# "Update branch" after the rulesets, so none is left BLOCKED
+
+PULLS = json.dumps(
+    [
+        {"number": 4, "head": {"sha": "aaa111"}},
+        {"number": 7, "head": {"sha": "bbb222"}},
+    ]
+)
+UPDATE = "repos/example-owner/example-repo/pulls/{}/update-branch"
+
+
+def test_a_pull_request_with_no_result_run_gets_update_branch(tmp_path):
+    res, log = run_with_stub_gh(
+        tmp_path, NO_REFUSAL, GH_PULLS=PULLS, GH_NO_RESULT="bbb222"
+    )
+    assert res.returncode == 0, res.stderr
+    assert "check-runs?check_name=result" in log
+    updates = [call for call in log.splitlines() if "update-branch" in call]
+    assert updates == [
+        (
+            f"api --method PUT {UPDATE.format(7)} --input - "
+            '{"expected_head_sha":"bbb222"}'
+        )
+    ]
+    assert "Pull request #7: no 'result' check on its head" in res.stdout
+    calls = log.splitlines()
+    last_ruleset = max(i for i, call in enumerate(calls) if "/rulesets" in call)
+    update_at = next(i for i, call in enumerate(calls) if "update-branch" in call)
+    assert update_at > last_ruleset  # after the ruleset that requires it
+
+
+def test_dry_run_lists_the_pull_requests_it_would_update():
+    res, log = run_logged(
+        "example-owner/example-repo", "--dry-run", GH_PULLS=PULLS, GH_NO_RESULT="aaa111"
+    )
+    assert res.returncode == 0, res.stderr
+    assert "--method" not in log
+    assert f"DRY RUN: gh api --method PUT {UPDATE.format(4)}" in res.stdout
+    assert UPDATE.format(7) not in res.stdout
+
+
+def test_a_failed_pull_request_list_is_a_warning(tmp_path):
+    res, log = run_with_stub_gh(tmp_path, NO_REFUSAL, GH_PULLS_FAIL="1")
+    assert res.returncode == 0, res.stderr
+    assert "warning: could not list the open pull requests" in res.stderr
+    assert "update-branch" not in log
+    assert res.stdout.rstrip().endswith("Done")
+
+
+def test_a_refused_update_branch_is_a_warning(tmp_path):
+    res, _ = run_with_stub_gh(
+        tmp_path, "expected_head_sha", GH_PULLS=PULLS, GH_NO_RESULT="aaa111 bbb222"
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stderr.count("warning: GitHub refused to update the branch") == 2
+    assert res.stdout.rstrip().endswith("Done")
+
+
+def test_a_ruleset_that_requires_no_check_updates_no_pull_request(tmp_path):
+    custom = tmp_path / "other.json"
+    custom.write_text(json.dumps({"name": "custom-ruleset", "rules": []}))
+    res, log = run_logged(
+        "owner/repo", "--dry-run", "--ruleset", str(custom), GH_PULLS=PULLS
+    )
+    assert res.returncode == 0, res.stderr
+    assert "/pulls" not in log
+    assert "update-branch" not in res.stdout
+
+
+# Dependabot security updates: grouped per ecosystem in the template, and a warning
+# for a repository whose config would give one pull request per package
+
+
+def test_the_dependabot_template_groups_security_updates_per_ecosystem():
+    text = DEPENDABOT.read_text()
+    entries = re.split(r"^  - package-ecosystem:", text, flags=re.MULTILINE)[1:]
+    assert len(entries) == 4
+    for entry in entries:
+        groups = re.findall(r"^      ([a-z-]+): \{(.*)\}", entry, re.MULTILINE)
+        security = [name for name, body in groups if "security-updates" in body]
+        assert len(security) == 1, entry
+        assert re.fullmatch(r"[a-z]+(-[a-z]+)*", security[0])  # GitHub's identifier
+        body = dict(groups)[security[0]]
+        assert body == 'applies-to: security-updates, patterns: ["*"]'
+
+
+def test_no_dependabot_config_is_a_warning(tmp_path):
+    res, log = run_with_stub_gh(tmp_path, NO_REFUSAL, GH_DEPENDABOT="")
+    assert res.returncode == 0, res.stderr
+    assert "contents/.github/dependabot.yml" in log
+    assert "contents/.github/dependabot.yaml" in log
+    assert "has no .github/dependabot.yml" in res.stderr
+    assert "templates/dependabot.yml" in res.stderr
+
+
+def test_a_config_with_no_security_group_is_a_warning(tmp_path):
+    config = tmp_path / "dependabot.yml"
+    config.write_text(
+        "version: 2\nupdates:\n  - package-ecosystem: pip\n    directory: /\n"
+        '    groups:\n      python: {patterns: ["*"]}\n'
+    )
+    res, _ = run_with_stub_gh(tmp_path, NO_REFUSAL, GH_DEPENDABOT=str(config))
+    assert res.returncode == 0, res.stderr
+    assert "has no security-update group" in res.stderr
+
+
+def test_the_template_config_gets_no_warning():
+    res = run("owner/repo", "--dry-run")
+    assert res.returncode == 0, res.stderr
+    assert "dependabot" not in res.stderr
