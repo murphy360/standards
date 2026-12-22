@@ -33,7 +33,7 @@ rules.
 | `tools/images/`, `tools/image-ref.sh` | the images the workflows run (shellcheck, actionlint, gitleaks, zizmor, hadolint, trivy and alpine), each by tag and digest in a Dockerfile of its own, where Dependabot updates them; the script reads one for a workflow |
 | `tools/sync_templates.py` | brings a project's copy of the templates up to date: rewrites the shared text of its `AGENTS.md` (or `CLAUDE.md`) from the template and touches nothing else; `--check` changes nothing and exits 1 if something would change; `--to-agents-md` moves a project's instructions from `CLAUDE.md` to `AGENTS.md`; `--all` also copies the templates the project lacks ("Staying current", below) |
 | `tools/agent_app.py` | gives each agent its own GitHub identity (a GitHub App): the link that creates it, a one-hour token, the commit author lines |
-| `tools/repo-settings.sh` | applies a repository's settings and its branch ruleset (below), and turns on GitHub's secret scanning and push protection where GitHub offers them; `--dry-run` prints what it would send |
+| `tools/repo-settings.sh` | applies a repository's settings and its branch ruleset (below), turns on GitHub's secret scanning and push protection where GitHub offers them, and syncs the standard labels (`templates/labels.json`): it creates a missing one and updates a changed one, and never deletes a label; `--labels <path>` syncs another file, `--no-labels` skips them; `--dry-run` prints what it would send |
 | `tools/fleet.py` | the fleet report: one row per repository, with the version of the standard it follows and what it lacks; `--run-tools <ref>` is the rehearsal before a release ("The fleet report", below) |
 | `templates/ci.yml` | a project's CI: one `checks` job for the quick checks, the test and image workflows, one run per ref, a fixed-name `result` job to require |
 | `templates/eslint.config.mjs` | the ESLint config a TypeScript project starts from |
@@ -48,6 +48,9 @@ rules.
 | `templates/claude/settings.json` | what a Claude Code session refuses, copied to `.claude/settings.json`: deny rules for the simple forms of the never-rules, and a `PreToolUse` hook that runs the guard before every shell command. Nothing else: no model, no allow list |
 | `templates/claude/guard.py` | the guard, copied to `.claude/guard.py`: it refuses `git stash`, a push to the default branch, a reset onto another commit, an admin merge, `--no-verify` and a forced push, says what to do instead, and runs `pre-commit run --all-files` before a push |
 | `templates/rulesets/main.json` | the branch ruleset `tools/repo-settings.sh` applies: pull request required, linear history, no force push, the `result` job required; the owner can merge a pull request past a failed check, and nobody can push to main directly |
+| `templates/labels.json` | the standard labels, each with its name, color and description: the change kinds (`feat`, `fix`, `docs`, `ci`, `deploy`, `breaking`, `dependencies`), the workflow states (`epic`, `blocked`, `owner-decision`, `owner-action`, `queue`) and three priorities; `tools/repo-settings.sh` applies them |
+| `docs/project-management.md` | tickets, epics, labels, the `owner-decision`, `blocked` and `owner-action` handoffs, and closing a milestone |
+| `docs/roadmap.md` | the roadmap is the milestones: one per release plus `Backlog`, no hand-edited `ROADMAP.md`, and a cross-project board that repeats no milestone state |
 | `templates/rulesets/version-tags.json` | the tag ruleset `tools/repo-settings.sh` applies: only the owner can create, move or delete a `v*` tag |
 | `docs/versioning.md` | the versioning and release standard for a project: SemVer or CalVer, what makes a patch, a minor or a major, the deprecation window, deployer `Note:` lines, and GitHub Releases as the changelog |
 | `tests/fixtures/` | the three small projects (Node, Python, Docker) this repository's own CI runs `node-lint`, `python-lint` (with the newer ruff the Python project pins), `type-check`, `test-docker` and `image` on, so every workflow runs here before a tag moves |
@@ -628,7 +631,8 @@ step, because Claude Code then reads `CLAUDE.md` alone.
 
 GitHub reads issue templates from `.github/ISSUE_TEMPLATE` on the default branch (its documentation, read
 2026-11-13). A Markdown template needs `name` and `about` in its front matter. The standard's template sets
-nothing else: no label and no assignee, because a project may not have them. Once the copy is merged, a new issue
+nothing else: no label and no assignee, because a project may not have them (`tools/repo-settings.sh` creates the
+standard labels; `docs/project-management.md` says what each one means). Once the copy is merged, a new issue
 offers "Ticket" and a blank issue. The blank one stays for the owner's quick notes (`config.yml`).
 
 The ticket keeps every section, with "none" where one has nothing to say. "Acceptance" is the checklist someone
