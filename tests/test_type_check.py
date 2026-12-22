@@ -24,6 +24,7 @@ FIXTURES = ROOT / "tests" / "fixtures"
 sys.path.insert(0, str(TOOLS))  # type_check.py imports its sibling module
 type_check = importlib.import_module("type_check")
 code_rules = importlib.import_module("code_rules")
+check_standards = importlib.import_module("check_standards")
 
 GENERATED = ".type-check-pyright.json"
 MISSING = 'Cannot access attribute "no_such_attribute" for class "Version"'
@@ -531,12 +532,33 @@ def test_the_workflow_is_a_check_like_the_others():
     assert len(runs_on) == 2 and all(line in text for line in runs_on)
 
 
+def default_pyright() -> str:
+    """The default pyright, as tools/pyright/package.json pins it."""
+    manifest = json.loads((TOOLS / "pyright" / "package.json").read_text())
+    return manifest["dependencies"]["pyright"]
+
+
+def test_the_default_pyright_is_one_exact_release_its_lockfile_agrees_with():
+    """Dependabot's npm ecosystem moves package.json and the lockfile together."""
+    version = default_pyright()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"not an exact pin: {version}"
+    lock = json.loads((TOOLS / "pyright" / "package-lock.json").read_text())
+    assert lock["packages"][""]["dependencies"] == {"pyright": version}
+    locked = lock["packages"]["node_modules/pyright"]
+    assert locked["version"] == version
+    assert locked["integrity"].startswith("sha512-")
+    entries = check_standards.dependabot_entries(
+        (ROOT / ".github" / "dependabot.yml").read_text()
+    )
+    assert ("npm", "/tools/pyright") in entries
+
+
 def test_pyright_is_pinned_and_nothing_new_is_on_by_default():
     text = workflow()
-    pin = text.split("      pyright-version: {type: string, default: ", 1)[1]
-    version = pin.split(",", 1)[0].strip('"')
-    assert version.count(".") == 2 and version.replace(".", "").isdigit()
+    # no version in the workflow: the default is the one Dependabot reads
+    assert '      pyright-version: {type: string, default: "",' in text
     assert '"pyright@$PYRIGHT_VERSION"' in text
+    assert "1.1." not in text
     assert '      language: {type: string, default: "python",' in text
     assert '      install-command: {type: string, default: "",' in text
     # no input lets a finding pass
@@ -544,6 +566,58 @@ def test_pyright_is_pinned_and_nothing_new_is_on_by_default():
     for word in ("baseline", "ignore", "allow", "continue-on-error", "warn"):
         assert word not in inputs
     assert "continue-on-error" not in text
+
+
+@pytest.fixture
+def fake_npm(tmp_path):
+    """An npm that logs its arguments and leaves a pyright that prints a version."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "npm.log"
+    npm = bin_dir / "npm"
+    npm.write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> "{log}"\n'
+        'while [ $# -gt 0 ]; do [ "$1" = --prefix ] && prefix="$2"; shift; done\n'
+        'mkdir -p "$prefix/node_modules/.bin"\n'
+        'printf "#!/bin/sh\\necho pyright 1.2.3\\n" > "$prefix/node_modules/.bin/pyright"\n'
+        'chmod +x "$prefix/node_modules/.bin/pyright"\n'
+    )
+    npm.chmod(0o755)
+    temp = tmp_path / "runner-temp"
+    shutil.copytree(TOOLS / "pyright", temp / "standards" / "tools" / "pyright")
+    return bin_dir, temp, log
+
+
+@pytest.mark.parametrize("version", ["", "1.1.400"])
+def test_the_pyright_step_runs_no_install_script(fake_npm, tmp_path, version):
+    """The default comes from the standards' lockfile (npm ci); a project's pin by
+    its version. npm runs no install script in either."""
+    bin_dir, temp, log = fake_npm
+    path_file = tmp_path / "github-path"
+    res = subprocess.run(
+        ["bash", "-e", "-c", step_shell("pyright, at the pinned release")],
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(temp),
+            "PYRIGHT_VERSION": version,
+            "GITHUB_PATH": str(path_file),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    call = log.read_text().strip()
+    assert "--ignore-scripts" in call.split()
+    if version:
+        assert call.startswith("install ") and call.endswith(f"pyright@{version}")
+    else:
+        assert call.startswith("ci ")
+        copied = json.loads((temp / "pyright" / "package.json").read_text())
+        assert copied["dependencies"]["pyright"] == default_pyright()
+        assert (temp / "pyright" / "package-lock.json").is_file()
+    assert "pyright 1.2.3" in res.stdout
+    assert path_file.read_text() == f"{temp}/pyright/node_modules/.bin\n"
 
 
 def test_each_language_installs_only_what_it_needs():

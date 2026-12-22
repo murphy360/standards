@@ -5,4 +5,4 @@ rules:
   self-repository:
     disable: true
   adhoc-packages:
-    disable: true  # type-check.yml installs pyright by an explicit version on the runner
+    disable: true  # type-check.yml installs pyright from a lockfile, or by an explicit version, on the runner

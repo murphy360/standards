@@ -1,0 +1,8 @@
+{
+  "name": "standards-pyright",
+  "private": true,
+  "description": "The pyright release type-check.yml installs when a project passes no pyright-version. Dependabot updates it.",
+  "dependencies": {
+    "pyright": "1.1.414"
+  }
+}
