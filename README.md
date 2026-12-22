@@ -480,6 +480,22 @@ passes, and the log says there is no glossary to check and where terms go.
   `tools/repo-settings.sh` asks for both, and warns and carries on where GitHub refuses.
 - **A test fixture is made up.** It is never a saved response from a real account: once committed, personal data
   is in git for good, and no scanner knows a real name from an invented one (`templates/AGENTS.md`).
+- **A service image that starts other programs runs under an init.** A container's first process must reap every
+  orphaned process inside it. An app such as `node dist/index.js` or `python -m app` does not reap a process it did
+  not start itself, so when a program it runs (`git`, `ffmpeg`, a shell script) leaves a background child behind,
+  the finished child stays a zombie until the container restarts. Zombies use no CPU, but each holds a process id,
+  and a container or host that runs out of them cannot start anything new. So the image sets a small init as its
+  `ENTRYPOINT`, and the image is right wherever it runs:
+
+  ```dockerfile
+  RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+  ENTRYPOINT ["/usr/bin/tini", "--"]
+  CMD ["node", "dist/index.js"]
+  ```
+
+  On Alpine: `apk add --no-cache tini` and `ENTRYPOINT ["/sbin/tini", "--"]`. For an image the project does not
+  build, `init: true` in Compose or `docker run --init` is the fallback. The rule does not apply to an app that
+  starts no other program, and it is not checked: a tool cannot tell whether an app starts one.
 - **The pull request body follows "Definition of done".** `templates/pull_request_template.md`.
 
 ## Adopting it in a project
