@@ -10,7 +10,9 @@
 #         install-command: pip install -r requirements.txt   # Python: what the code imports
 #         # language: typescript   # npm ci, then the project's own tsc --noEmit
 #
-# Python. pyright, at the pinned release (pyright-version), installed from npm into the runner's temp directory. It
+# Python. pyright, at the pinned release, installed from npm into the runner's temp directory. The release is
+# pyright-version when a project sets one. Otherwise it is the standard's default, in tools/pyright/package.json and
+# its lockfile, where Dependabot updates it. npm runs no install script of pyright's (--ignore-scripts). It
 # reads the project's own config: pyrightconfig.json, or [tool.pyright] in pyproject.toml. The mode is basic unless
 # that config sets typeCheckingMode. An error is a finding; a warning is counted and fails nothing.
 #
@@ -31,7 +33,7 @@ on:
       runs-on: {type: string, default: "ubuntu-latest", description: "a runner label, or a JSON list of labels (a self-hosted runner)"}
       language: {type: string, default: "python", description: "python: pyright; typescript: the project's own tsc --noEmit"}
       install-command: {type: string, default: "", description: "python: the command that installs what the code imports, so that pyright sees it"}
-      pyright-version: {type: string, default: "1.1.414", description: "the pyright release, pinned"}
+      pyright-version: {type: string, default: "", description: "a pyright release, pinned; empty: the standard's default, in tools/pyright/package.json"}
       python-version: {type: string, default: "3.12"}
       node-version: {type: string, default: "22"}
       working-directory: {type: string, default: "."}
@@ -104,14 +106,24 @@ jobs:
           INSTALL_COMMAND: ${{ inputs.install-command }}
         run: bash -euo pipefail -c "$INSTALL_COMMAND"
       # pyright comes from npm, where its authors publish it, into the runner's temp directory: nothing is added to
-      # the project's workspace, and the project's own node_modules, if it has one, is not touched.
+      # the project's workspace, and the project's own node_modules, if it has one, is not touched. The default
+      # comes from the standards' lockfile (npm ci, each package checked against its hash); a pyright-version the
+      # project sets is installed by that version. No install script runs either way.
       - name: pyright, at the pinned release
         if: inputs.language == 'python'
         env:
           PYRIGHT_VERSION: ${{ inputs.pyright-version }}
         run: |
           rm -rf "$RUNNER_TEMP/pyright"
-          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/pyright" "pyright@$PYRIGHT_VERSION"
+          mkdir -p "$RUNNER_TEMP/pyright"
+          if [ -z "$PYRIGHT_VERSION" ]; then
+            default="$RUNNER_TEMP/standards/tools/pyright"
+            cp "$default/package.json" "$default/package-lock.json" "$RUNNER_TEMP/pyright/"
+            npm ci --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pyright"
+          else
+            npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pyright" "pyright@$PYRIGHT_VERSION"
+          fi
+          echo "pyright $("$RUNNER_TEMP/pyright/node_modules/.bin/pyright" --version)"
           echo "$RUNNER_TEMP/pyright/node_modules/.bin" >> "$GITHUB_PATH"
       - if: inputs.language == 'typescript'
         run: npm ci

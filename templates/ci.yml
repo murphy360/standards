@@ -93,6 +93,8 @@ jobs:
       # arm64: false   # amd64 alone, for a project with no arm64 runner (the standards README, "Self-hosted runners")
       # scan: true  # trivy on the built image per architecture (default false); scan-severity and scan-ignore-unfixed
       #             # match image.yml's inputs
+      # sbom: true        # attach an SBOM to each pushed image (default false; packages: write is enough)
+      # provenance: true  # attach SLSA provenance at mode=max (default false: the action's own default stays)
     permissions:
       contents: read
       packages: write

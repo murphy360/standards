@@ -13,12 +13,12 @@ rules.
 | `.github/workflows/standards-check.yml` | Fails a project that lacks a `.github/dependabot.yml` covering its ecosystems, pins an action to anything but a commit SHA, or has no instruction file (`AGENTS.md`, or a `CLAUDE.md` alone); six more checks run by default, each with a `check-*` input that turns it off: the pull request template, the pre-commit config, the ticket template, the agent settings, one ruff version, and `check-templates`, which fails a project whose copy of the shared text of `AGENTS.md` fell behind the template, whose `CLAUDE.md` does not import the `AGENTS.md` beside it, or whose CI has no job named `result` |
 | `.github/workflows/python-lint.yml` | ruff with the project's config plus the standard's rules, no `# noqa`, every silencer with its reason, and the file-size limit (`tools/code_rules.py`), on every file; `format-check: true` adds `ruff format --check`; `paths` limits it to some directories; it lints with the ruff the project pins (`project-ruff: false` takes the standard's default) |
 | `.github/workflows/node-lint.yml` | ESLint with the project's config plus the standard complexity limits, no `eslint-disable` comment, every silencer with its reason, and the file-size limit (`tools/code_rules.py --eslint`), on every file; `format-check: true` adds `prettier --check` on every file; `paths` limits it to some directories. Added in v2.2.0 |
-| `.github/workflows/type-check.yml` | pyright, pinned, on a Python project (`basic` mode unless the project's pyright config sets one), or the project's own `tsc --noEmit` on a TypeScript one (`language: typescript`); `install-command` installs what the code imports, so that pyright sees it; each finding is printed with its line, rule and fix (`tools/type_check.py`). No baseline: a project with debt narrows `include` in its own config |
+| `.github/workflows/type-check.yml` | pyright, pinned (the default in `tools/pyright/package.json` and its lockfile, which Dependabot updates; installed with no install scripts), on a Python project (`basic` mode unless the project's pyright config sets one), or the project's own `tsc --noEmit` on a TypeScript one (`language: typescript`); `install-command` installs what the code imports, so that pyright sees it; each finding is printed with its line, rule and fix (`tools/type_check.py`). No baseline: a project with debt narrows `include` in its own config |
 | `.github/workflows/shell-lint.yml` | shellcheck on every tracked `*.sh`, pinned by digest (v0.12.0, the version the pre-commit template pins) |
 | `.github/workflows/actionlint.yml` | actionlint on the project's workflows, pinned by digest |
 | `.github/workflows/secret-scan.yml` | gitleaks, pinned by digest, on the commits of a pull request or a push; `full-history: true` scans every commit. A finding names the file, the line and the rule, never the secret |
 | `.github/workflows/test-docker.yml` | builds the project's image and runs its tests inside it |
-| `.github/workflows/image.yml` | multi-arch image (amd64 and arm64 on native runners, or amd64 alone with `arm64: false`) pushed to ghcr.io as one manifest list; `scan: true` runs trivy on each architecture's build before push (or on a PR build), with `scan-severity` and `scan-ignore-unfixed` |
+| `.github/workflows/image.yml` | multi-arch image (amd64 and arm64 on native runners, or amd64 alone with `arm64: false`) pushed to ghcr.io as one manifest list; `scan: true` runs trivy on each architecture's build before push (or on a PR build), with `scan-severity` and `scan-ignore-unfixed`; every image carries the OCI labels (`org.opencontainers.image.source`, `revision`, `version`), so GHCR links it to its repository; only a push from a branch writes the build cache, so a pull request never evicts main's; `sbom: true` and `provenance: true` (off by default) attach an SBOM and SLSA provenance (`mode=max`) to each pushed image |
 | `tools/code_rules.py` | the code rules: every file is clean, on every run; each finding printed with its line, rule and fix; every skip, xfail, type ignore and the like carries its reason, and is counted (`--no-silencers` leaves that out); `--eslint` adds the project's ESLint and `--prettier` adds `prettier --check`. CI runs it, and a project runs it as a pre-commit hook |
 | `tools/run_checks.py` | what `actions/checks` runs: each check the step names, whatever the one before it did, then a line per check and the highest exit code; on GitHub a log group per check, an error annotation per failed check and a table in the job summary |
 | `tools/steps/` | the shell of each check step, one script each (`standards-check.sh`, `code-rules.sh`, `shell-lint.sh`, `actionlint.sh`, `zizmor.sh`, `hadolint.sh`, `secret-scan.sh`, `trivy-image-scan.sh`, `take-ownership.sh`): the reusable workflow and the action run the same file where both exist, and the tests run that file |
@@ -400,6 +400,20 @@ passes, and the log says there is no glossary to check and where terms go.
 - **Dependencies stay current.** Every third-party action is pinned to a commit SHA with its version in a comment, and
   Dependabot updates the actions, pip, docker and npm dependencies weekly, one grouped pull request per ecosystem.
   Turn on Dependabot alerts and security updates in each repository's settings (`tools/repo-settings.sh` does this).
+  Every entry of `templates/dependabot.yml` sets `cooldown: {default-days: 7}`: a version update waits a week after
+  its release, so a compromised release that is pulled in that time never reaches a pull request. Cooldown applies to
+  version updates only. A security update comes at once.
+- **Images say where they come from.** `image.yml` gives every image the standard OCI labels from
+  `docker/metadata-action`: source, revision, version and created. GHCR links the package to its repository by the
+  source label. A build reads the build cache of its image and architecture, and only a push from a branch writes
+  it: a pull request never evicts main's cache. `sbom: true` attaches an SBOM attestation to each pushed image, and
+  `provenance: true` SLSA provenance at `mode=max`. Both are off by default in v3. With `provenance` off,
+  `docker/build-push-action` still adds its own default provenance: `mode=min`, or `mode=max` in a public repository.
+  The attestations are stored in the registry beside the image, so `packages: write` is all they need. GitHub's
+  signed artifact attestations (`actions/attest-build-provenance`) are another thing: they need `id-token: write`
+  and `attestations: write`, and a reusable workflow that asked for those would fail in every caller that does not
+  grant them, so they wait for v4. A build that is not pushed attaches neither: a local or cache-only build keeps no
+  attestations.
 - **The linters stay current the same way.** Each linter version sits where Dependabot reads it.
   - *ESLint and Prettier* are the project's devDependencies, and its lockfile pins them.
   - *ruff* is the project's too. The project writes `ruff==<version>` in `requirements-dev.txt`, and `python-lint`
@@ -410,6 +424,9 @@ passes, and the log says there is no glossary to check and where terms go.
     the release and the file that names it. A project that pins none gets the standard's default, and the
     `ruff-version` input still wins over both. `project-ruff: false` takes the default even where the project pins
     one. The project's pin is the default since v3.
+  - *The standard's default pyright* is written once, in `tools/pyright/package.json` and its lockfile, which
+    Dependabot's npm ecosystem reads. `type-check` installs it from the lockfile with `npm ci --ignore-scripts`; a
+    project's `pyright-version` still wins, installed with `--ignore-scripts` too.
   - *The standard's default ruff* is written once, in this repository's `pyproject.toml`
     (`tools/ruff_version.py` reads it). A new default reaches every project that pins none at once, so it moves
     only with a release that says so.
@@ -563,7 +580,7 @@ Without it every third-party import is a finding. A project that imports only th
 pyright reads the project's `pyrightconfig.json`, or `[tool.pyright]` in `pyproject.toml`. With neither it checks
 every Python file. A TypeScript project passes `language: typescript`, and needs a `tsconfig.json` and `typescript`
 in devDependencies. To see the findings before the first push, run the checker itself: `npx pyright@<version>`
-with the version `type-check.yml` pins, or `npx tsc --noEmit`. With no pyright config, pyright alone runs in its own
+with the version `tools/pyright/package.json` pins, or `npx tsc --noEmit`. With no pyright config, pyright alone runs in its own
 default mode, `standard`, which reports a little more than `basic`; a project that sets `typeCheckingMode` in its
 config has one mode in both places. A project with findings left narrows `include` to the directories that are
 clean, writes the reason beside it, and widens it as the rest is fixed. This repository does so itself, in

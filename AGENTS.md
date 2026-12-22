@@ -30,6 +30,11 @@ This repository is the standard every murphy360 project follows (README.md). Cha
   - *actions*: each action is one commit everywhere. Dependabot moves the workflows and `actions/*/action.yml`
     together. `templates/ci.yml` pins `actions/checkout` too, and Dependabot does not read it: set it to the same
     commit. The tests fail until every place agrees, and say which.
+  - *pyright in `tools/pyright`*: the default `type-check.yml` installs for every project that pins none.
+    `package.json` and the lockfile move together. CI's `types` jobs run the new release on these tools and the
+    fixture; a new finding there is fixed in the same pull request.
   - *the Node and Docker fixtures, and the Python fixture's other package*: nothing else to change.
+- Every Dependabot entry, here and in `templates/dependabot.yml`, waits 7 days (`cooldown`). Security updates do
+  not wait.
 - Keep the templates (templates/) in step with the workflows: a project copies them.
 - Prose: short sentences, no em-dashes.

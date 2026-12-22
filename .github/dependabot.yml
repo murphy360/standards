@@ -4,22 +4,28 @@
 # ci.yml runs python-lint, node-lint, type-check, test-docker and image on. An update there is how a new ruff,
 # ESLint, Prettier or base image is tried here first.
 # AGENTS.md says what a pull request from Dependabot needs here before it is merged.
+# Each version update waits 7 days after a release (cooldown), so a compromised release that is pulled in that
+# time never reaches a pull request here. Security updates do not wait: cooldown applies to version updates only.
 version: 2
 updates:
   - package-ecosystem: github-actions   # "/" is .github/workflows; each action.yml is read in its own directory
     directories: ["/", "/actions/*"]
     schedule: {interval: weekly}
+    cooldown: {default-days: 7}
     groups:
       actions: {patterns: ["*"]}
   - package-ecosystem: pip        # pyproject.toml: the standard's default ruff, the one place it is written
     directory: /
     schedule: {interval: weekly}
+    cooldown: {default-days: 7}
   - package-ecosystem: docker     # shellcheck, actionlint, gitleaks, zizmor, hadolint, trivy and alpine in tools/images
     directory: /tools/images      # each by tag and digest in a Dockerfile of its own (tools/image-ref.sh reads them)
     schedule: {interval: weekly}
+    cooldown: {default-days: 7}
   - package-ecosystem: npm        # the node-lint fixture: ESLint, Prettier and TypeScript, as a project has them
     directory: /tests/fixtures/node-project
     schedule: {interval: weekly}
+    cooldown: {default-days: 7}
     groups:
       javascript: {patterns: ["*"]}
     ignore:   # typescript-eslint accepts TypeScript below 6.1.0 only; drop this once it accepts 7
@@ -30,6 +36,12 @@ updates:
   - package-ecosystem: pip
     directory: /tests/fixtures/python-project
     schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+  - package-ecosystem: npm        # the default pyright of type-check.yml, with its lockfile
+    directory: /tools/pyright
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
   - package-ecosystem: docker     # the test-docker and image fixture: its base image
     directory: /tests/fixtures/docker-project
     schedule: {interval: weekly}
+    cooldown: {default-days: 7}
