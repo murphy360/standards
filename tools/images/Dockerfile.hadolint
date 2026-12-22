@@ -1,4 +1,4 @@
 # hadolint, as the checks action runs it when a project names hadolint in checks: one image, named by tag and digest.
 # Dependabot moves both (the docker entry for /tools/images in .github/dependabot.yml). Nothing is built from this
 # file: tools/image-ref.sh reads the FROM line.
-FROM hadolint/hadolint:v2.14.0@sha256:27086352fd5e1907ea2b934eb1023f217c5ae087992eb59fde121dce9c9ff21e
+FROM hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569

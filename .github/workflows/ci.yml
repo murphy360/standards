@@ -151,7 +151,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install pytest && python3 tools/ruff_version.py --install
+      - run: pip install -r requirements-ci.txt && python3 tools/ruff_version.py --install
       - name: The gitleaks image, so the secret-scan test runs the real scan (it never pulls, and skips without it)
         run: docker pull "$(sh tools/image-ref.sh gitleaks)"
       - run: python3 -m pytest -q tests
@@ -169,7 +169,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install "pre-commit==4.7.0" && python3 tools/ruff_version.py --install
+      - run: pip install -r requirements-ci.txt && python3 tools/ruff_version.py --install
       - run: python3 tests/hook_project.py
   result:
     name: result

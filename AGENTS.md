@@ -11,6 +11,10 @@ This repository is the standard every murphy360 project follows (README.md). Cha
   runs the script itself. No workflow and no action holds a second copy.
 - Versioning: projects pin the major tag (`@v3`). A compatible change moves that tag after a `v3.x.y` release; a
   breaking change is the next major (`v4`), with release notes saying what a project must change. Never move a tag to a commit that fails CI.
+- `pyproject.toml` `version` names the release a commit belongs to. The pull request that prepares a release sets
+  it to the version about to be cut, so the released commit carries its own number.
+- This repository's CI tools (pytest, pre-commit) are pinned in `requirements-ci.txt`, where Dependabot moves them.
+  ci.yml installs that file; never pin a tool inline in a workflow.
 - Every action stays pinned to a commit SHA with its version in a comment; Dependabot updates them.
 - After a release, set the `murphy360/standards` rev in `templates/pre-commit-config.yaml` to the released commit,
   with its version in the comment: a commit cannot name itself, so the template follows one step behind.
