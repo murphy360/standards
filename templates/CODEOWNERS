@@ -1,0 +1,12 @@
+# The files that steer agents and CI: the workflows, the agent settings and guard,
+# and the pre-commit hooks. With the main ruleset's "require_code_owner_review",
+# a pull request that changes one of them waits for the code owner's approval,
+# so an agent cannot change its own rules and merge the change alone.
+#
+# A project copies this file to .github/CODEOWNERS (sync_templates.py --all).
+# A project under another owner puts that owner's GitHub handle in place of
+# @murphy360 on each line below. The owner needs write access to the repository.
+
+/.github/ @murphy360
+/.claude/ @murphy360
+/.pre-commit-config.yaml @murphy360

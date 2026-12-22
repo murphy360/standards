@@ -321,12 +321,15 @@ def test_all_copies_the_templates_a_project_lacks_and_keeps_the_ones_it_has(
         (".github/ISSUE_TEMPLATE/config.yml", "ISSUE_TEMPLATE/config.yml"),
         (".github/pull_request_template.md", "pull_request_template.md"),
         (".pre-commit-config.yaml", "pre-commit-config.yaml"),
+        (".claude/settings.json", "claude/settings.json"),
+        (".claude/guard.py", "claude/guard.py"),
+        (".github/CODEOWNERS", "CODEOWNERS"),
     ):
         assert f"{rel}: was copied from templates/{source}" in out
         assert (root / rel).read_bytes() == (ROOT / "templates" / source).read_bytes()
     assert (root / ".github/dependabot.yml").read_text() == DEPENDABOT  # kept
     assert ".github/dependabot.yml: kept as it is" in out and "--overwrite" in out
-    assert out.endswith("sync_templates: 6 change(s) made\n")
+    assert out.endswith("sync_templates: 9 change(s) made\n")
     assert not (root / "rulesets").exists() and not (root / ".github/rulesets").exists()
     assert sync.main([str(root), "--all", "--overwrite"]) == 0
     template = (ROOT / "templates" / "dependabot.yml").read_text()
@@ -341,6 +344,48 @@ def test_all_does_not_add_a_second_pull_request_template(tmp_path, capsys):
     assert (root / ".github/PULL_REQUEST_TEMPLATE.md").read_text() == "Ours.\n"
     out = capsys.readouterr().out
     assert "not copied, the project has .github/PULL_REQUEST_TEMPLATE.md" in out
+
+
+def test_all_keeps_the_agent_files_a_project_has_unless_overwrite(tmp_path, capsys):
+    ours = {
+        ".claude/settings.json": '{"permissions": {}}\n',
+        ".claude/guard.py": "# ours\n",
+        ".github/CODEOWNERS": "* @someone\n",
+    }
+    root = project(tmp_path, ours)
+    assert sync.main([str(root), "--all"]) == 0
+    out = capsys.readouterr().out
+    for rel, text in ours.items():
+        assert (root / rel).read_text() == text
+        assert f"{rel}: kept as it is" in out
+    assert sync.main([str(root), "--all", "--overwrite"]) == 0
+    out = capsys.readouterr().out
+    for rel, source in (
+        (".claude/settings.json", "claude/settings.json"),
+        (".claude/guard.py", "claude/guard.py"),
+        (".github/CODEOWNERS", "CODEOWNERS"),
+    ):
+        assert f"{rel}: was replaced by templates/{source}" in out
+        assert (root / rel).read_bytes() == (ROOT / "templates" / source).read_bytes()
+
+
+@pytest.mark.parametrize("where", ["CODEOWNERS", "docs/CODEOWNERS"])
+def test_all_does_not_add_a_second_codeowners(tmp_path, capsys, where):
+    root = project(tmp_path, {where: "* @someone\n"})
+    assert sync.main([str(root), "--all", "--overwrite"]) == 0
+    assert not (root / ".github/CODEOWNERS").exists()
+    assert (root / where).read_text() == "* @someone\n"
+    assert f"not copied, the project has {where}" in capsys.readouterr().out
+
+
+def test_the_codeowners_template_guards_what_steers_agents_and_ci():
+    lines = (ROOT / "templates" / "CODEOWNERS").read_text().splitlines()
+    rules = [line.split() for line in lines if line and not line.startswith("#")]
+    assert rules == [
+        ["/.github/", "@murphy360"],
+        ["/.claude/", "@murphy360"],
+        ["/.pre-commit-config.yaml", "@murphy360"],
+    ]
 
 
 def test_overwrite_needs_all_and_the_checkout_must_exist(tmp_path):

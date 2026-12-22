@@ -59,21 +59,91 @@ def test_jwt_is_signed_by_the_key_and_short_lived(tmp_path):
 
 
 def test_token_finds_the_owner_installation_then_asks_for_a_token(monkeypatch):
+
+    calls = fake_github(monkeypatch)
+    assert agent_app.installation_token("1", "k.pem", "murphy360") == "ghs_example"
+    assert calls == [
+        ("GET", "/users/murphy360/installation", "jwt", None),
+        ("POST", "/app/installations/77/access_tokens", "jwt", None),  # every repo
+    ]
+
+
+def fake_github(monkeypatch) -> list:
+    """GitHub's two answers, and the list of calls made to it."""
     calls = []
 
-    def fake_api(method, path, bearer=None):
-        calls.append((method, path, bearer))
+    def fake_api(method, path, bearer=None, body=None):
+        calls.append((method, path, bearer, body))
         if path == "/users/murphy360/installation":
             return {"id": 77}
         return {"token": "ghs_example"}
 
     monkeypatch.setattr(agent_app, "app_jwt", lambda app_id, key: "jwt")
     monkeypatch.setattr(agent_app, "api", fake_api)
-    assert agent_app.installation_token("1", "k.pem", "murphy360") == "ghs_example"
-    assert calls == [
-        ("GET", "/users/murphy360/installation", "jwt"),
-        ("POST", "/app/installations/77/access_tokens", "jwt"),
-    ]
+    return calls
+
+
+def test_repo_asks_for_a_token_of_that_one_repository(monkeypatch):
+    calls = fake_github(monkeypatch)
+    for repo in ("widgets", "murphy360/widgets"):
+        assert (
+            agent_app.installation_token("1", "k", "murphy360", repo) == "ghs_example"
+        )
+        assert calls[-1] == (
+            "POST",
+            "/app/installations/77/access_tokens",
+            "jwt",
+            {"repositories": ["widgets"]},
+        )
+
+
+def test_repo_comes_from_the_flag_or_the_environment(monkeypatch, capsys):
+    calls = fake_github(monkeypatch)
+    monkeypatch.setenv("AGENT_APP_ID", "1")
+    monkeypatch.setenv("AGENT_APP_KEY", "k.pem")
+    monkeypatch.setenv("AGENT_APP_REPO", "from-env")
+    assert agent_app.main(["token"]) == 0
+    assert calls[-1][3] == {"repositories": ["from-env"]}
+    assert agent_app.main(["token", "--repo", "from-flag"]) == 0
+    assert calls[-1][3] == {"repositories": ["from-flag"]}
+    monkeypatch.setenv("AGENT_APP_REPO", "")
+    assert agent_app.main(["token"]) == 0
+    assert calls[-1][3] is None  # unset or empty: every repository, as before
+    assert capsys.readouterr().out == "ghs_example\n" * 3
+
+
+def test_a_repo_of_another_owner_is_refused_before_github_is_asked(monkeypatch, capsys):
+    calls = fake_github(monkeypatch)
+    monkeypatch.setenv("AGENT_APP_ID", "1")
+    monkeypatch.setenv("AGENT_APP_KEY", "k.pem")
+    assert agent_app.main(["token", "--repo", "someone-else/widgets"]) == 1
+    assert calls == []
+    assert "give a repository of murphy360" in capsys.readouterr().err
+
+
+def test_a_body_is_sent_as_json(monkeypatch):
+    sent = {}
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b'{"token": "t"}'
+
+    def fake_urlopen(request, timeout):
+        sent["data"] = request.data
+        sent["type"] = request.get_header("Content-type")
+        sent["method"] = request.get_method()
+        return Answer()
+
+    monkeypatch.setattr(agent_app.urllib.request, "urlopen", fake_urlopen)
+    assert agent_app.api("POST", "/x", "jwt", {"repositories": ["w"]}) == {"token": "t"}
+    assert json.loads(sent["data"]) == {"repositories": ["w"]}
+    assert sent["type"] == "application/json" and sent["method"] == "POST"
 
 
 def test_git_identity_uses_the_bot_user_id(monkeypatch):

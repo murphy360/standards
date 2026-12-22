@@ -3,6 +3,7 @@
 
     python3 agent_app.py register claude      # the link that creates the App
     python3 agent_app.py token                # a one-hour token for the App
+    python3 agent_app.py token --repo <name>  # the same, for one repository only
     python3 agent_app.py git-identity <slug>  # the commit author for the App
 
 ``register`` prints a link to GitHub's "new App" page, filled in with the
@@ -13,6 +14,9 @@ private key and installs the App on the repositories the agent works in.
 ``AGENT_APP_KEY`` (a path to the ``.pem`` file), or from ``--app-id`` and
 ``--key``, and prints an installation token. It lasts an hour. A session puts it
 in ``GH_TOKEN``; ``gh auth setup-git`` then makes git push with it too.
+Without ``--repo`` the token reaches every repository the App is installed on.
+``--repo <name>`` (or ``AGENT_APP_REPO``) asks GitHub for a token that reaches
+that one repository only: a session that works in one repository holds no more.
 
 ``git-identity`` prints the ``git config`` lines that make commits show the App
 as their author.
@@ -81,21 +85,39 @@ def app_jwt(app_id: str, key_path: str, now: int | None = None) -> str:
     return f"{header}.{payload}.{b64url(signature)}"
 
 
-def api(method: str, path: str, bearer: str | None = None) -> dict:
-    request = urllib.request.Request(f"{API}{path}", method=method)
+def api(
+    method: str, path: str, bearer: str | None = None, body: dict | None = None
+) -> dict:
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(f"{API}{path}", data=data, method=method)
     request.add_header("Accept", "application/vnd.github+json")
     request.add_header("X-GitHub-Api-Version", "2022-11-28")
     if bearer:
         request.add_header("Authorization", f"Bearer {bearer}")
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 
 
-def installation_token(app_id: str, key_path: str, owner: str) -> str:
+def repo_name(repo: str, owner: str) -> str:
+    """The repository's name as GitHub's token API takes it: ``name``, or
+    ``<owner>/name`` for the owner the token is for."""
+    head, _, name = repo.rpartition("/")
+    if (head and head != owner) or not name:
+        raise ValueError(f"--repo {repo}: give a repository of {owner}, by its name")
+    return name
+
+
+def installation_token(
+    app_id: str, key_path: str, owner: str, repo: str | None = None
+) -> str:
+    """A one-hour token. With ``repo`` it reaches that repository only."""
+    body = {"repositories": [repo_name(repo, owner)]} if repo else None
     jwt = app_jwt(app_id, key_path)
     installation = api("GET", f"/users/{owner}/installation", jwt)
-    created = api("POST", f"/app/installations/{installation['id']}/access_tokens", jwt)
-    return created["token"]
+    path = f"/app/installations/{installation['id']}/access_tokens"
+    return api("POST", path, jwt, body)["token"]
 
 
 def git_identity(slug: str) -> list[str]:
@@ -117,6 +139,11 @@ def main(argv: list[str] | None = None) -> int:
     tok.add_argument("--app-id", default=os.environ.get("AGENT_APP_ID"))
     tok.add_argument("--key", default=os.environ.get("AGENT_APP_KEY"))
     tok.add_argument("--owner", default=DEFAULT_OWNER)
+    tok.add_argument(
+        "--repo",
+        default=os.environ.get("AGENT_APP_REPO") or None,
+        help="a token for this one repository only (by its name)",
+    )
     ident = sub.add_parser("git-identity", help="print the commit author lines")
     ident.add_argument("slug", help="the App's slug, for example murphy360-claude")
     args = parser.parse_args(argv)
@@ -127,7 +154,12 @@ def main(argv: list[str] | None = None) -> int:
         if not args.app_id or not args.key:
             print("token needs AGENT_APP_ID and AGENT_APP_KEY", file=sys.stderr)
             return 1
-        print(installation_token(args.app_id, args.key, args.owner))
+        try:
+            token = installation_token(args.app_id, args.key, args.owner, args.repo)
+        except ValueError as err:
+            print(err, file=sys.stderr)
+            return 1
+        print(token)
     else:
         print("\n".join(git_identity(args.slug)))
     return 0
