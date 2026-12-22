@@ -397,6 +397,11 @@ def test_the_ruleset_template_has_the_rules_the_ticket_names():
         "parameters"
     ]["required_status_checks"]
     assert {c["context"] for c in checks} == {"result"}
+    # No approval count, but a change to a file templates/CODEOWNERS names waits
+    # for the code owner: an agent cannot change its own rules and merge alone.
+    review = next(r for r in data["rules"] if r["type"] == "pull_request")
+    assert review["parameters"]["required_approving_review_count"] == 0
+    assert review["parameters"]["require_code_owner_review"] is True
     bypass = data["bypass_actors"]
     assert len(bypass) == 1
     assert bypass[0]["actor_type"] == "User"  # OrganizationAdmin: not a personal repo

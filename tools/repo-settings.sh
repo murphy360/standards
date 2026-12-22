@@ -2,8 +2,9 @@
 # Applies the repository settings every murphy360 project keeps: squash merge only, auto-merge and "Update branch"
 # on, Dependabot security updates on, secret scanning and push protection on where GitHub offers them, and two
 # rulesets:
-#   templates/rulesets/main.json: pull request required, linear history, no force push, the "result" job required.
-#     The owner can merge a pull request past a failed check, but a direct push to main is refused for everyone.
+#   templates/rulesets/main.json: pull request required, linear history, no force push, the "result" job required,
+#     and the code owner's review of a change to a file CODEOWNERS names. The owner can merge a pull request past a
+#     failed check, but a direct push to main is refused for everyone.
 #   templates/rulesets/version-tags.json: only the owner can create, move or delete a v* tag.
 # Last, the standard labels (templates/labels.json): a missing one is created, and one whose color or description
 # differs is updated. A label the file does not name is left as it is: nothing is ever deleted.

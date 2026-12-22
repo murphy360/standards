@@ -35,8 +35,9 @@ moves nothing unless the two hold the same text: it never merges two files.
 Without the flag no file is moved.
 
 ``--all`` also copies the pull request template, the pre-commit config,
-``dependabot.yml``, ``release.yml`` (the sections of GitHub's release notes) and
-the issue templates when the project lacks them, both
+``dependabot.yml``, ``release.yml`` (the sections of GitHub's release notes),
+the issue templates, the agent settings and guard (``.claude/settings.json``,
+``.claude/guard.py``) and ``.github/CODEOWNERS`` when the project lacks them, both
 instruction files when the project has none, and the ``CLAUDE.md`` that imports
 an ``AGENTS.md`` standing alone. An existing file is kept unless ``--overwrite``
 is given. The rulesets are never copied: ``repo-settings.sh`` applies them.
@@ -79,8 +80,17 @@ COPIES = (  # (the template, where a project keeps it), for --all
     ("release.yml", ".github/release.yml"),
     ("ISSUE_TEMPLATE/ticket.md", f"{ISSUES}/ticket.md"),
     ("ISSUE_TEMPLATE/config.yml", f"{ISSUES}/config.yml"),
+    ("claude/settings.json", ".claude/settings.json"),
+    ("claude/guard.py", ".claude/guard.py"),
+    ("CODEOWNERS", ".github/CODEOWNERS"),
 )
 PR_TEMPLATE_NAMES = ("pull_request_template.md", "pull_request_template")
+# The files GitHub finds in .github/, the root or docs/: a copy in any is the
+# project's own, and a second is never added.
+FOUND_ANYWHERE = {
+    "pull_request_template.md": PR_TEMPLATE_NAMES,
+    "CODEOWNERS": ("codeowners",),
+}
 SHOWN = 6  # lines of a difference that are printed
 WIDTH = 100  # and the columns of each
 
@@ -493,18 +503,17 @@ def own_issue_templates(root: Path) -> list[Path]:
 
 def existing_copy(root: Path, dest: str, issues: list[Path]) -> Path | None:
     """The project's copy of a template: at ``dest``, or for the pull request
-    template anywhere GitHub would find one, or for the issue templates an issue
-    template of the project's own (``issues``)."""
+    template and CODEOWNERS anywhere GitHub would find one, or for the issue
+    templates an issue template of the project's own (``issues``)."""
     if (root / dest).exists():
         return root / dest
     if dest.startswith(ISSUES + "/"):
         return issues[0] if issues else None
-    if Path(dest).name not in PR_TEMPLATE_NAMES:
-        return None
-    for folder in (root / ".github", root, root / "docs"):
+    names = FOUND_ANYWHERE.get(Path(dest).name, ())
+    for folder in (root / ".github", root, root / "docs") if names else ():
         if folder.is_dir():
             for entry in sorted(folder.iterdir()):
-                if entry.name.lower() in PR_TEMPLATE_NAMES:
+                if entry.name.lower() in names:
                     return entry
     return None
 
@@ -562,8 +571,9 @@ def parse_args(argv) -> argparse.Namespace:
         "--all",
         action="store_true",
         help="also copy the pull request template, the pre-commit config, "
-        "dependabot.yml, release.yml, the issue templates and the instruction "
-        "files when the project lacks them",
+        "dependabot.yml, release.yml, the issue templates, the agent settings "
+        "and guard, CODEOWNERS and the instruction files when the project lacks "
+        "them",
     )
     ap.add_argument(
         "--overwrite",

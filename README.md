@@ -31,8 +31,8 @@ rules.
 | `tools/check_standards.py` | the checks `standards-check` runs; six of them have a flag that turns one off (`--no-require-pr-template`, `--no-require-pre-commit`, `--no-require-ticket-template`, `--no-require-current-templates`, `--no-require-agent-settings`, `--no-require-one-ruff-version`) |
 | `tools/ruff_version.py` | which ruff a project is linted with: the `ruff-version` input, the project's own pin, or the standard's default, which is written once, in `pyproject.toml` (also with `project-ruff: false`). The lint workflows install ruff with it and `code_rules.py` imports it, so CI and the hook choose the same way |
 | `tools/images/`, `tools/image-ref.sh` | the images the workflows run (shellcheck, actionlint, gitleaks, zizmor, hadolint, trivy and alpine), each by tag and digest in a Dockerfile of its own, where Dependabot updates them; the script reads one for a workflow |
-| `tools/sync_templates.py` | brings a project's copy of the templates up to date: rewrites the shared text of its `AGENTS.md` (or `CLAUDE.md`) from the template and touches nothing else; `--check` changes nothing and exits 1 if something would change; `--to-agents-md` moves a project's instructions from `CLAUDE.md` to `AGENTS.md`; `--all` also copies the templates the project lacks ("Staying current", below) |
-| `tools/agent_app.py` | gives each agent its own GitHub identity (a GitHub App): the link that creates it, a one-hour token, the commit author lines |
+| `tools/sync_templates.py` | brings a project's copy of the templates up to date: rewrites the shared text of its `AGENTS.md` (or `CLAUDE.md`) from the template and touches nothing else; `--check` changes nothing and exits 1 if something would change; `--to-agents-md` moves a project's instructions from `CLAUDE.md` to `AGENTS.md`; `--all` also copies the templates the project lacks, the agent settings and `CODEOWNERS` included ("Staying current", below) |
+| `tools/agent_app.py` | gives each agent its own GitHub identity (a GitHub App): the link that creates it, a one-hour token (`--repo` limits it to one repository), the commit author lines |
 | `tools/repo-settings.sh` | applies a repository's settings and its branch ruleset (below), turns on GitHub's secret scanning and push protection where GitHub offers them, and syncs the standard labels (`templates/labels.json`): it creates a missing one and updates a changed one, and never deletes a label; `--labels <path>` syncs another file, `--no-labels` skips them; `--dry-run` prints what it would send |
 | `tools/fleet.py` | the fleet report: one row per repository, with the version of the standard it follows and what it lacks; `--run-tools <ref>` is the rehearsal before a release ("The fleet report", below) |
 | `templates/ci.yml` | a project's CI: one `checks` job for the quick checks, the test and image workflows, one run per ref, a fixed-name `result` job to require |
@@ -47,7 +47,8 @@ rules.
 | `templates/pre-commit-config.yaml` | the code rules (the `code-rules` hook, which runs ruff with the standard's rules), ruff format, shellcheck, actionlint and gitleaks, each pinned at the version CI uses, so a finding is caught before the push and a secret before the commit |
 | `templates/claude/settings.json` | what a Claude Code session refuses, copied to `.claude/settings.json`: deny rules for the simple forms of the never-rules, and a `PreToolUse` hook that runs the guard before every shell command. Nothing else: no model, no allow list |
 | `templates/claude/guard.py` | the guard, copied to `.claude/guard.py`: it refuses `git stash`, a push to the default branch, a reset onto another commit, an admin merge, `--no-verify` and a forced push, says what to do instead, and runs `pre-commit run --all-files` before a push |
-| `templates/rulesets/main.json` | the branch ruleset `tools/repo-settings.sh` applies: pull request required, linear history, no force push, the `result` job required; the owner can merge a pull request past a failed check, and nobody can push to main directly |
+| `templates/rulesets/main.json` | the branch ruleset `tools/repo-settings.sh` applies: pull request required, linear history, no force push, the `result` job required, the code owner's review where `CODEOWNERS` names one; the owner can merge a pull request past a failed check, and nobody can push to main directly |
+| `templates/CODEOWNERS` | copied to `.github/CODEOWNERS`: the owner is the code owner of `.github/`, `.claude/` and `.pre-commit-config.yaml`, so with the branch ruleset a change to them waits for the owner's approval |
 | `templates/labels.json` | the standard labels, each with its name, color and description: the change kinds (`feat`, `fix`, `docs`, `ci`, `deploy`, `breaking`, `dependencies`), the workflow states (`epic`, `blocked`, `owner-decision`, `owner-action`, `queue`) and three priorities; `tools/repo-settings.sh` applies them |
 | `docs/project-management.md` | tickets, epics, labels, the `owner-decision`, `blocked` and `owner-action` handoffs, and closing a milestone |
 | `docs/roadmap.md` | the roadmap is the milestones: one per release plus `Backlog`, no hand-edited `ROADMAP.md`, and a cross-project board that repeats no milestone state |
@@ -535,7 +536,8 @@ murphy360/template-python`, which already holds the steps below. An existing pro
 10. `tools/repo-settings.sh <owner>/<repo>` (`--dry-run` first): squash merge only, auto-merge and "Update branch"
     on, Dependabot security updates on, secret scanning and push protection on where GitHub offers them, and the
     branch and tag rulesets (`templates/rulesets/main.json`,
-    `templates/rulesets/version-tags.json`) applied to the repository.
+    `templates/rulesets/version-tags.json`) applied to the repository. The branch ruleset requires the code
+    owner's review (step 14).
 11. Copy `templates/ISSUE_TEMPLATE/` to `.github/ISSUE_TEMPLATE/` (`ticket.md` and `config.yml`): `standards-check`
     requires a ticket template (`check-ticket-template: false` turns that off until it is in). Give each milestone
     a RUN ORDER ("Tickets and milestones", below).
@@ -551,6 +553,11 @@ murphy360/template-python`, which already holds the steps below. An existing pro
     it with the new release, and the fixes go in that pull request. Dependabot does not move the `ruff-pre-commit`
     rev with it, so `standards-check` fails that pull request and prints the line to set, commit and version:
     `rev: <sha>  # v<version>`. Copy it into `.pre-commit-config.yaml` and push.
+14. Copy `templates/CODEOWNERS` to `.github/CODEOWNERS`. It names the owner as the code owner of `.github/`,
+    `.claude/` and `.pre-commit-config.yaml`: the files that steer agents and CI. The branch ruleset sets
+    `require_code_owner_review`, so a pull request that changes one of them waits for the owner's approval, and an
+    agent cannot change its own rules and merge the change alone ("Agent identities", below). The owner's own pull
+    requests merge through the bypass. A project under another owner puts that owner's handle in the file.
 
 A JavaScript or TypeScript project names `node-lint` in `checks` in place of `python-lint`, or runs it as a second
 `checks` step in its own directory. Copy
@@ -582,8 +589,10 @@ The title and "This project" are outside them. Two things keep a project's copy 
 - **The sync tool.** `python3 <standards>/tools/sync_templates.py <checkout>` rewrites the text between the markers
   from the template and touches nothing outside them. It prints what it changed. `--check` changes nothing and
   exits 1 if something would change. `--all` also copies the pull request template, the pre-commit config,
-  `dependabot.yml`, `release.yml` and the issue templates (`ticket.md` and `config.yml`, when the project has no issue template
-  of its own) when the project lacks them; an existing file is kept unless `--overwrite` is given. The
+  `dependabot.yml`, `release.yml`, the issue templates (`ticket.md` and `config.yml`, when the project has no
+  issue template of its own), the agent settings (`.claude/settings.json` and `.claude/guard.py`) and
+  `.github/CODEOWNERS` (when the project has no `CODEOWNERS` where GitHub looks) when the project lacks them; an
+  existing file is kept unless `--overwrite` is given. The
   rulesets are not copied: `tools/repo-settings.sh` applies them. `<standards>` is a checkout at the version the
   project's CI calls: `git clone --depth 1 --branch v3 https://github.com/murphy360/standards /tmp/standards`.
 - **The check.** `standards-check` fails a pull request while the shared text differs from the template of the
@@ -697,12 +706,19 @@ For an agent that would otherwise use the owner's login:
    only by the agent (`chmod 600`).
 2. The agent's session sets `AGENT_APP_ID` and `AGENT_APP_KEY` (the key's path), then
    `export GH_TOKEN="$(python3 tools/agent_app.py token)"` and `gh auth setup-git`. The token lasts an hour; run
-   it again for a longer session.
+   it again for a longer session. Without `--repo` the token reaches every repository the App is installed on.
+   A session that works in one repository asks for that one only: `token --repo <name>`, or `AGENT_APP_REPO`
+   set to the name. GitHub then gives a token that reaches nothing else.
 3. `python3 tools/agent_app.py git-identity <app-slug>` prints the `git config` lines that make the App the
    commits' author.
 4. An agent the owner lets cut versions is named to the tag ruleset:
    `tools/repo-settings.sh <owner>/<repo> --release-app <app-id>`. It moves a version tag only when the owner
    says so; the ruleset keeps every other agent out.
+
+An agent App holds `workflows: write`, so it can change a workflow, the agent settings or the pre-commit hooks.
+`templates/CODEOWNERS` and the branch ruleset's `require_code_owner_review` make such a pull request wait for the
+owner's approval. The ruleset requires no approval on any other pull request. A repository gets this only when
+`tools/repo-settings.sh` is run on it again, and when it has the `CODEOWNERS` file.
 
 A key on a machine is as safe as the machine: an agent that can read the owner's own `gh` login can still use it.
 Give each agent its own key and nothing else.
