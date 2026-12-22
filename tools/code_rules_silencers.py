@@ -343,7 +343,7 @@ def measure(root: Path, tracked: set[str], a) -> tuple[list[str], int | None]:
     if not a.silencers:
         return [], None
     files = sorted(
-        f for f in tracked if "/vendor/" not in f and "node_modules" not in f
+        f for f in tracked if "/vendor/" not in f"/{f}" and "node_modules" not in f
     )
     found = scan(root, files)
     problems = [

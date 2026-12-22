@@ -54,7 +54,15 @@ fi
 
 # One line per finding, and nothing of the secret: gitleaks' own verbose output also prints the line of
 # source the secret sits in, which can hold a second one.
-work="${RUNNER_TEMP:-$(mktemp -d)}/secret-scan"
+# GitHub sets RUNNER_TEMP and empties it after the job. A local run has none, so
+# this script makes a directory of its own and removes it on the way out.
+if [ -n "${RUNNER_TEMP:-}" ]; then
+  work="$RUNNER_TEMP/secret-scan"
+else
+  own_temp="$(mktemp -d)"
+  trap 'rm -rf -- "$own_temp"' EXIT
+  work="$own_temp/secret-scan"
+fi
 mkdir -p "$work"
 cat > "$work/findings.tmpl" << 'TEMPLATE'
 {{ range . -}}

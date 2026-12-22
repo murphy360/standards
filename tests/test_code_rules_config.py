@@ -499,6 +499,7 @@ def test_vendored_code_is_not_scanned(tmp_path):
         "src/a.js": "/* eslint-disable */\n",
         "node_modules/x/index.js": "/* eslint-disable */\n",
         "web/vendor/lib.js": "/* eslint-disable */\n",
+        "vendor/lib.js": "/* eslint-disable */\n",
     }
     root = repo(tmp_path, files)
     for flags in (["--eslint"], ["--eslint", "--no-inline-config"]):  # v2's flag too

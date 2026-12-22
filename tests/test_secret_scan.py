@@ -117,6 +117,8 @@ class Scan:
             "STUB_ARGS": str(self.args_file),
             **env,
         }
+        if full.get("RUNNER_TEMP") == "":
+            del full["RUNNER_TEMP"]
         if not real:
             full["PATH"] = self.stub_path
         return subprocess.run(
@@ -311,6 +313,26 @@ def test_docker_failing_to_run_fails_the_run(repo, scan):
     res = scan.run(repo, "push", BEFORE=ZEROS, STUB_EXIT="125")
     assert res.returncode == 125
     assert "gitleaks did not run" in res.stdout
+
+
+def test_without_runner_temp_the_scan_leaves_no_temp_directory(repo, scan, tmp_path):
+    """A local run has no RUNNER_TEMP: the directory mktemp made is removed."""
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    res = scan.run(repo, "push", BEFORE=ZEROS, RUNNER_TEMP="", TMPDIR=str(scratch))
+    assert res.returncode == 0, res.stderr
+    assert list(scratch.iterdir()) == []
+    failed = scan.run(
+        repo,
+        "push",
+        BEFORE=ZEROS,
+        RUNNER_TEMP="",
+        TMPDIR=str(scratch),
+        STUB_EXIT="1",
+        STUB_STDOUT="::error file=a.py,line=1,title=secret-scan::generic at a.py:1",
+    )
+    assert failed.returncode == 1
+    assert list(scratch.iterdir()) == []
 
 
 # the real image, where it is already present (never pulled by a test)
