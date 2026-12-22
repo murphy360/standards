@@ -79,6 +79,7 @@ PARSE_RE = re.compile(r"Failed to parse (.+?):\d+:\d+:")
 DIAGNOSTIC_RE = re.compile(
     r"^(unformatted|invalid-syntax): .*\n\s*--> (.+?):\d+:\d+", re.MULTILINE
 )
+RUFF_PRE_COMMIT = "https://github.com/astral-sh/ruff-pre-commit"
 ONE_VERSION = (
     "Pin ruff once in requirements-dev.txt (`ruff==<version>`), drop "
     "`project-ruff: false` from the lint job and `--no-project-ruff` from the args of "
@@ -351,6 +352,40 @@ def rev_version(root: Path, config: str) -> tuple[str | None, str] | None:
     return (named.group(0) if named else None), f"{config}, the ruff-pre-commit rev"
 
 
+def tag_commit(version: str) -> str | None:
+    """The commit of ruff-pre-commit's tag ``v<version>``, from ``git ls-remote``:
+    no token and no API limit. None when git or the network cannot say."""
+    tag = f"refs/tags/v{version}"
+    try:
+        res = subprocess.run(
+            ["git", "ls-remote", RUFF_PRE_COMMIT, tag, f"{tag}^{{}}"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    refs: dict[str, str] = {}
+    for line in res.stdout.splitlines():
+        sha, _, ref = line.partition("\t")
+        refs[ref] = sha
+    sha = refs.get(f"{tag}^{{}}") or refs.get(tag)  # an annotated tag, peeled
+    return sha if sha and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
+def rev_fix(version: str) -> str:
+    """The exact line that moves the ruff-pre-commit rev to ``version``."""
+    sha = tag_commit(version)
+    if sha:
+        return f"The ruff-pre-commit rev for {version}: `rev: {sha}  # v{version}`"
+    return (
+        f"The ruff-pre-commit rev for {version}: the commit `gh api "
+        f"repos/astral-sh/ruff-pre-commit/git/ref/tags/v{version}` names, as "
+        f"`rev: <sha>  # v{version}`"
+    )
+
+
 def lint_calls(root: Path, files: list[str], calls) -> list[tuple[str, dict]]:
     """Each call of python-lint or node-lint in the project's workflows: the file
     with the workflow's name, and the ``with:`` values.
@@ -380,7 +415,9 @@ def pin_problems(root: Path, files: list[str], calls) -> list[str]:
 
     The places: the pins in its development requirements (at the root and in each
     directory a lint job runs in), the ruff-pre-commit rev, what each code-rules
-    hook runs and what each lint job runs.
+    hook runs and what each lint job runs. When a pin has moved and the rev has not
+    (a Dependabot bump), the problem ends with the rev line to set, its commit
+    looked up with ``git ls-remote`` (``rev_fix``).
     """
     config = ".pre-commit-config.yaml"
     lint = lint_calls(root, files, calls)
@@ -397,6 +434,7 @@ def pin_problems(root: Path, files: list[str], calls) -> list[str]:
         )
         places.append((version, f"{name} ({source})"))
     problems = []
+    rev = None
     if config in files:
         rev = rev_version(root, config)
         if rev and rev[0] is None:
@@ -413,9 +451,13 @@ def pin_problems(root: Path, files: list[str], calls) -> list[str]:
             versions.append(version)
     if len(versions) > 1:
         named = "; ".join(f"{version} in {place}" for version, place in places)
+        fix = ""
+        target = places[0][0] if places and places[0] != rev else None
+        if rev and rev[0] and target and not same(rev[0], target):
+            fix = f". {rev_fix(target)}"  # a pin moved, as Dependabot moves it
         problems.append(
             f"ruff is not one version here, so local and CI can differ: {named}. "
-            f"{ONE_VERSION}"
+            f"{ONE_VERSION}{fix}"
         )
     return problems
 
