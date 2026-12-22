@@ -75,6 +75,15 @@ def no_flags_from_the_environment(monkeypatch):
     ruff_version.at_version.cache_clear()
 
 
+TAG_COMMIT = ruff_version.tag_commit  # the real lookup, for the tests of it
+
+
+@pytest.fixture(autouse=True)
+def no_tag_lookup(monkeypatch):
+    """No test asks GitHub for a tag: a test that wants a commit says which."""
+    monkeypatch.setattr(ruff_version, "tag_commit", lambda version: None)
+
+
 # the lookup: a project's pin, in each file form
 
 
@@ -891,6 +900,78 @@ def test_each_place_that_names_another_version_is_a_problem(tmp_path, rel, text,
     (problem,) = problems(tmp_path, files)
     assert named in problem
     assert "0.8.4 in requirements-dev.txt" in problem
+
+
+def bumped(rev: str = f"{SHA}  # v0.8.4") -> dict[str, str]:
+    """A Dependabot bump: the pin moved to 0.9.2, the ruff-pre-commit rev did not."""
+    hooks = pre_commit(rev).replace("      - id: code-rules-node\n", "")
+    return {
+        **AGREEING,
+        "requirements-dev.txt": "ruff==0.9.2\n",
+        ".pre-commit-config.yaml": hooks,
+    }
+
+
+def test_a_bump_the_rev_did_not_follow_names_the_rev_to_set(tmp_path, monkeypatch):
+    commit = "fedcba9876543210fedcba9876543210fedcba98"
+    asked = []
+    monkeypatch.setattr(
+        ruff_version, "tag_commit", lambda version: asked.append(version) or commit
+    )
+    (problem,) = problems(tmp_path, bumped())
+    assert "0.9.2 in requirements-dev.txt" in problem
+    assert "0.8.4 in .pre-commit-config.yaml, the ruff-pre-commit rev" in problem
+    assert asked == ["0.9.2"]
+    assert problem.endswith(
+        f"The ruff-pre-commit rev for 0.9.2: `rev: {commit}  # v0.9.2`"
+    )
+
+
+def test_without_the_network_the_problem_names_the_command(tmp_path):
+    (problem,) = problems(tmp_path, bumped())
+    assert problem.endswith(
+        "The ruff-pre-commit rev for 0.9.2: the commit `gh api repos/astral-sh/"
+        "ruff-pre-commit/git/ref/tags/v0.9.2` names, as `rev: <sha>  # v0.9.2`"
+    )
+
+
+def test_a_rev_that_follows_the_pin_gets_no_rev_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(ruff_version, "tag_commit", lambda version: pytest.fail())
+    files = {**AGREEING, ".github/workflows/ci.yml": lint_job(NOT_THE_PIN)}
+    (problem,) = problems(tmp_path, files)
+    assert "The ruff-pre-commit rev for" not in problem
+
+
+@pytest.mark.parametrize(
+    ("stdout", "found"),
+    [
+        (f"{SHA}\trefs/tags/v0.9.2\n", SHA),
+        (  # an annotated tag: the commit it points at, not the tag object
+            f"{'1' * 40}\trefs/tags/v0.9.2\n{SHA}\trefs/tags/v0.9.2^{{}}\n",
+            SHA,
+        ),
+        ("", None),  # no such tag
+    ],
+)
+def test_the_tag_lookup_reads_git_ls_remote(monkeypatch, stdout, found):
+    seen = []
+
+    def run(cmd, **kwargs):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout, "")
+
+    monkeypatch.setattr(ruff_version.subprocess, "run", run)
+    assert TAG_COMMIT("0.9.2") == found
+    (cmd,) = seen
+    assert cmd[:3] == ["git", "ls-remote", ruff_version.RUFF_PRE_COMMIT]
+
+
+def test_the_tag_lookup_gives_up_quietly(monkeypatch):
+    def run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 30)
+
+    monkeypatch.setattr(ruff_version.subprocess, "run", run)
+    assert TAG_COMMIT("0.9.2") is None
 
 
 def test_a_local_hook_with_a_ruff_of_its_own_is_read(tmp_path):

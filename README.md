@@ -522,8 +522,9 @@ murphy360/template-python`, which already holds the steps below. An existing pro
     `requirements-dev.txt`, starting from the version the lint prints today, and set the `ruff-pre-commit` rev to
     the commit of the same release. The lint and the `code-rules` hook run the pin by themselves.
     `templates/dependabot.yml` already watches pip, so Dependabot opens a pull request when ruff releases: CI lints
-    it with the new release, and the fixes go in that pull request. `standards-check` fails when those places
-    disagree.
+    it with the new release, and the fixes go in that pull request. Dependabot does not move the `ruff-pre-commit`
+    rev with it, so `standards-check` fails that pull request and prints the line to set, commit and version:
+    `rev: <sha>  # v<version>`. Copy it into `.pre-commit-config.yaml` and push.
 
 A JavaScript or TypeScript project names `node-lint` in `checks` in place of `python-lint`, or runs it as a second
 `checks` step in its own directory. Copy
