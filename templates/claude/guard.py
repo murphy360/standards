@@ -28,6 +28,13 @@ here-document fed to a shell, a git alias, or a command built from a variable. T
 branch ruleset is the real stop. When it cannot read a call it lets the call through
 and says so.
 
+Other agent tools run it the same way, with ``--format`` naming the hook input:
+``codex`` (Codex ``PreToolUse``, the same input as Claude Code), ``gemini`` (Gemini
+CLI ``BeforeTool`` on ``run_shell_command``), ``cursor`` (Cursor
+``beforeShellExecution``) or ``copilot`` (GitHub Copilot ``preToolUse``). The
+default, ``auto``, tells them apart by the input; ``claude`` reads it as Claude
+Code's. docs/agent-guards.md in murphy360/standards has each tool's hook settings.
+
 Standard library only.
 """
 
@@ -516,12 +523,66 @@ def pre_commit(where: Path) -> tuple[str, str]:
     return refused("pre-commit", f"\nThe end of its output:\n{tail}"), ""
 
 
-def guard(event: dict) -> int:
+FORMATS = ("auto", "claude", "codex", "gemini", "cursor", "copilot")
+
+
+def detect(event: dict) -> str:
+    """The tool whose hook input this is. Codex sends what Claude Code sends."""
+    if not isinstance(event, dict):
+        return "claude"
+    if "toolName" in event:
+        return "copilot"
+    if "tool_input" not in event and isinstance(event.get("command"), str):
+        return "cursor"
+    return "gemini" if event.get("tool_name") == "run_shell_command" else "claude"
+
+
+def shell_call(event: dict, form: str) -> tuple[object, str]:
+    """(the shell command, the directory it runs in, when the input names it)."""
+    cwd = event.get("cwd") or ""
+    if form == "cursor":
+        return event.get("command"), cwd
+    if form == "copilot":
+        args = event.get("toolArgs")
+        args = json.loads(args) if isinstance(args, str) else args
+        bash = event.get("toolName") == "bash" and isinstance(args, dict)
+        return (args.get("command") if bash else None), cwd
+    tool_input = event.get("tool_input") or {}
+    if form == "gemini" and tool_input.get("dir_path"):
+        cwd = os.path.join(cwd, tool_input["dir_path"])
+    return tool_input.get("command"), cwd
+
+
+def refuse(message: str, form: str) -> int:
+    """Exit code 2 with the reason on stderr; Cursor and Copilot also read JSON."""
+    print(message, file=sys.stderr)
+    if form == "cursor":
+        deny = {"permission": "deny", "user_message": message}
+        print(json.dumps({**deny, "agent_message": message}))
+    elif form == "copilot":
+        deny = {"permissionDecision": "deny", "permissionDecisionReason": message}
+        print(json.dumps(deny))
+    return 2
+
+
+def tell(note: str, form: str) -> None:
+    """A note on a call that goes through, where each tool shows one."""
+    if form in ("claude", "codex"):
+        extra = {"hookEventName": "PreToolUse", "additionalContext": note}
+        print(json.dumps({"systemMessage": note, "hookSpecificOutput": extra}))
+    elif form == "gemini":
+        print(json.dumps({"systemMessage": note}))
+    else:  # an "allow" from Cursor or Copilot would skip the user's approval
+        print(note, file=sys.stderr)
+
+
+def guard(event: dict, form: str = "auto") -> int:
     """The exit code for one hook input: 2 refuses the call, 0 lets it through."""
-    command = (event.get("tool_input") or {}).get("command")
+    form = detect(event) if form == "auto" else form
+    command, cwd = shell_call(event, form)
     if not isinstance(command, str) or not re.search(r"git|gh", command):
         return 0
-    reader = Guard(event.get("cwd") or os.getcwd())
+    reader = Guard(cwd or os.getcwd())
     message = reader.check(command)
     notes = []
     for where in dict.fromkeys(reader.pushes):
@@ -530,21 +591,34 @@ def guard(event: dict) -> int:
         message, note = pre_commit(where)
         notes += [note] if note else []
     if message:
-        print(message, file=sys.stderr)
-        return 2
+        return refuse(message, form)
     if notes:
-        extra = {"hookEventName": "PreToolUse", "additionalContext": notes[0]}
-        print(json.dumps({"systemMessage": notes[0], "hookSpecificOutput": extra}))
+        tell(notes[0], form)
     return 0
 
 
-def main() -> int:
+def chosen_format(argv: list[str]) -> str:
+    """The ``--format`` on the command line, or ``auto``."""
+    for index, arg in enumerate(argv):
+        if arg == "--format" or arg.startswith("--format="):
+            value = arg.partition("=")[2] or "".join(argv[index + 1 : index + 2])
+            if value not in FORMATS:
+                raise ValueError(f"--format {value!r} is not one of {FORMATS}")
+            return value
+    return "auto"
+
+
+def main(argv: list[str] | None = None) -> int:
+    form = "auto"
     try:
-        return guard(json.load(sys.stdin))
+        form = chosen_format(sys.argv[1:] if argv is None else argv)
+        event = json.load(sys.stdin)
+        form = detect(event) if form == "auto" else form
+        return guard(event, form)
     except Exception as error:  # a guard rail that breaks must not stop the work
         note = f"guard.py could not read this call and let it through: {error!r}"
         print(note, file=sys.stderr)
-        return 1
+        return 0 if form == "copilot" else 1  # Copilot refuses on any other code
 
 
 if __name__ == "__main__":
