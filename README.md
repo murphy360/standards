@@ -32,6 +32,7 @@ rules.
 | `tools/ruff_version.py` | which ruff a project is linted with: the `ruff-version` input, the project's own pin, or the standard's default, which is written once, in `pyproject.toml` (also with `project-ruff: false`). The lint workflows install ruff with it and `code_rules.py` imports it, so CI and the hook choose the same way |
 | `tools/images/`, `tools/image-ref.sh` | the images the workflows run (shellcheck, actionlint, gitleaks, zizmor, hadolint, trivy and alpine), each by tag and digest in a Dockerfile of its own, where Dependabot updates them; the script reads one for a workflow |
 | `tools/sync_templates.py` | brings a project's copy of the templates up to date: rewrites the shared text of its `AGENTS.md` (or `CLAUDE.md`) from the template and touches nothing else; `--check` changes nothing and exits 1 if something would change; `--to-agents-md` moves a project's instructions from `CLAUDE.md` to `AGENTS.md`; `--all` also copies the templates the project lacks, the agent settings and `CODEOWNERS` included ("Staying current", below) |
+| `tools/install_skills.py` | installs the skills under `skills/` once per machine, into each agent tool's user-level skills directory, as links to this checkout (`--copy` for copies); `--dry-run` and `--check` change nothing, `--uninstall` removes only what this checkout made, and a skill it did not make is never replaced without `--force` ("Installing the skills on a machine", below) |
 | `tools/agent_app.py` | gives each agent its own GitHub identity (a GitHub App): the link that creates it, a one-hour token (`--repo` limits it to one repository), the commit author lines |
 | `tools/repo-settings.sh` | applies a repository's settings and its branch ruleset (below), turns on GitHub's secret scanning and push protection where GitHub offers them, and syncs the standard labels (`templates/labels.json`): it creates a missing one and updates a changed one, and never deletes a label; `--labels <path>` syncs another file, `--no-labels` skips them. After the rulesets it runs "Update branch" on each open pull request whose head has no run of a required check (`result`), so none is left BLOCKED. It warns when the repository has no `.github/dependabot.yml`, or one with no security-update group. `--dry-run` prints what it would send and changes nothing: it reads the open pull requests to list the ones it would update |
 | `tools/fleet.py` | the fleet report: one row per repository, with the version of the standard it follows and what it lacks; `--run-tools <ref>` is the rehearsal before a release ("The fleet report", below) |
@@ -102,7 +103,45 @@ then the steps. The format is open, so any agent tool that reads skills can load
 
 A skill points to the README, the docs and the templates; it does not repeat them. Where a skill and the shared text
 of `AGENTS.md` differ, `AGENTS.md` wins. `tests/test_skills.py` checks each skill's front matter and house style, and
-that every file of this repository it names exists. A project does not copy them: installing them on a machine is #104.
+that every file of this repository it names exists. A project does not copy them: they are installed once per
+machine.
+
+### Installing the skills on a machine
+
+Keep one checkout of this repository on the machine, and link its skills into each agent tool's user-level skills
+directory. Every tool then sees the same skills in every repository, and `git pull` updates them all.
+
+```sh
+git clone https://github.com/murphy360/standards.git ~/src/standards
+python3 ~/src/standards/tools/install_skills.py --dry-run   # what it would do; changes nothing
+python3 ~/src/standards/tools/install_skills.py             # link every skill for every tool
+git -C ~/src/standards pull                                 # later: the links follow the checkout
+python3 ~/src/standards/tools/install_skills.py             # after a pull that adds or drops a skill
+```
+
+`--target` picks the tools, and can be given more than once. Each one is the user-level directory the tool's own
+documentation names, under `$HOME`:
+
+| `--target` | Directory | Who reads it |
+|---|---|---|
+| `claude` | `~/.claude/skills` | Claude Code |
+| `codex` | `~/.agents/skills` | OpenAI Codex, which documents only this, the cross-tool location; Gemini CLI, Antigravity and Cursor read it too |
+| `gemini` | `~/.gemini/skills` | Gemini CLI |
+| `antigravity` | `~/.gemini/config/skills` | Antigravity |
+| `cursor` | `~/.cursor/skills` | Cursor |
+| `all` (the default) | `~/.claude/skills` and `~/.agents/skills` | every tool above, each from one directory only |
+
+`all` fills the fewest directories that reach every tool, so no tool finds a skill twice. Claude Code reads only
+its own directory; the others all read `~/.agents/skills`. Name a tool's own directory only for a tool set up not to
+read the shared one. Each of the five documents a user-level `SKILL.md` directory, so none is left out. No tool
+documents a variable that moves its skills directory, so the tool reads only `$HOME`; `--dir <path>` installs into
+any other directory instead.
+
+The tool manages only what it made: a link into this checkout's `skills/`, or a `--copy` copy holding the marker file
+`.standards-skill`. A skill of the same name that it did not make is reported and left alone, and the run exits 1;
+`--force` replaces it, and the old one is gone. `--uninstall` removes this checkout's links and copies and nothing
+else. A link or copy of a skill this checkout no longer has is removed on the next run. Use `--copy` only where a
+tool does not follow links; a copy goes stale until the tool runs again, and `--check` exits 1 while it is.
 
 ## Self-hosted runners
 
