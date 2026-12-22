@@ -1,0 +1,30 @@
+# The sections of GitHub's generated release notes, from the labels of each merged
+# pull request: murphy360/standards, docs/versioning.md. A project keeps it as
+# .github/release.yml. A pull request goes in the first section whose label it has,
+# so `breaking` comes first. One without these labels goes under "Other changes".
+changelog:
+  categories:
+    - title: Breaking changes
+      labels:
+        - breaking
+    - title: New features
+      labels:
+        - feat
+    - title: Fixes
+      labels:
+        - fix
+    - title: Deployment
+      labels:
+        - deploy
+    - title: Documentation
+      labels:
+        - docs
+    - title: CI and tooling
+      labels:
+        - ci
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Other changes
+      labels:
+        - "*"
