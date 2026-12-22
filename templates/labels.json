@@ -1,0 +1,77 @@
+[
+  {
+    "name": "feat",
+    "color": "0e8a16",
+    "description": "A new feature or behaviour (branch feat/)"
+  },
+  {
+    "name": "fix",
+    "color": "d73a4a",
+    "description": "A bug fix (branch fix/)"
+  },
+  {
+    "name": "docs",
+    "color": "0075ca",
+    "description": "Documentation only (branch docs/)"
+  },
+  {
+    "name": "ci",
+    "color": "5319e7",
+    "description": "CI, workflows and build tooling (branch ci/)"
+  },
+  {
+    "name": "deploy",
+    "color": "1d76db",
+    "description": "Deployment and running services (branch deploy/)"
+  },
+  {
+    "name": "breaking",
+    "color": "b60205",
+    "description": "A change a user or a project must act on; the next major version"
+  },
+  {
+    "name": "dependencies",
+    "color": "0366d6",
+    "description": "A dependency update, most often from Dependabot"
+  },
+  {
+    "name": "epic",
+    "color": "3e4b9e",
+    "description": "Groups other tickets; an agent never takes it as work"
+  },
+  {
+    "name": "blocked",
+    "color": "e4e669",
+    "description": "Waits on another ticket or an outside change, named in a comment"
+  },
+  {
+    "name": "owner-decision",
+    "color": "fbca04",
+    "description": "Waits on a question to the owner; an agent takes the next ticket"
+  },
+  {
+    "name": "owner-action",
+    "color": "f9d0c4",
+    "description": "A step only the owner can do: the command or page, and how to check it"
+  },
+  {
+    "name": "queue",
+    "color": "c2e0c6",
+    "description": "Ready to merge: the merge train tests and merges it"
+  },
+  {
+    "name": "priority:high",
+    "color": "b60205",
+    "description": "Matters most in its milestone"
+  },
+  {
+    "name": "priority:medium",
+    "color": "fbca04",
+    "description": "Ordinary weight"
+  },
+  {
+    "name": "priority:low",
+    "color": "c5def5",
+    "description": "Can wait"
+  }
+]

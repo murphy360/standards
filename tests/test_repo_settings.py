@@ -11,10 +11,14 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "repo-settings.sh"
 RULESET = ROOT / "templates" / "rulesets" / "main.json"
 TAG_RULESET = ROOT / "templates" / "rulesets" / "version-tags.json"
+LABELS = ROOT / "templates" / "labels.json"
+RELEASE = ROOT / "templates" / "release.yml"
 PRE_COMMIT = ROOT / "templates" / "pre-commit-config.yaml"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 GH_STUB = """#!/bin/sh
@@ -23,6 +27,15 @@ GH_STUB = """#!/bin/sh
 body=""
 case " $* " in *" --input "*) body="$(cat)" ;; esac
 printf '%s %s\\n' "$*" "$(printf '%s' "$body" | tr -d ' \\n')" >> "$GH_LOG"
+case "$*" in
+  *"--method"*) ;;
+  *"/labels"*)
+    # the label list: $GH_LABELS, or a failure with $GH_LABELS_FAIL
+    [ -z "$GH_LABELS_FAIL" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    printf '%s' "${GH_LABELS:-[]}"
+    exit 0
+    ;;
+esac
 case "$body" in
   *"$GH_REFUSE"*)
     echo '{"message": "Secret scanning is not available for this repository."}'
@@ -72,7 +85,9 @@ def test_dry_run_plans_secret_scanning_and_push_protection():
     assert "warning" not in res.stderr
 
 
-def run_with_stub_gh(tmp_path, refuse: str) -> tuple[subprocess.CompletedProcess, str]:
+def run_with_stub_gh(
+    tmp_path, refuse: str, *args: str, **extra_env: str
+) -> tuple[subprocess.CompletedProcess, str]:
     """The script for real, against a stub ``gh`` that refuses some calls."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -85,9 +100,11 @@ def run_with_stub_gh(tmp_path, refuse: str) -> tuple[subprocess.CompletedProcess
         "GH_CONFIG_DIR": str(tmp_path / "no-login"),
         "GH_LOG": str(log),
         "GH_REFUSE": refuse,
+        "GH_LABELS_FAIL": "",
+        **extra_env,
     }
     res = subprocess.run(
-        ["bash", str(SCRIPT), "example-owner/example-repo"],
+        ["bash", str(SCRIPT), "example-owner/example-repo", *args],
         env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -156,6 +173,167 @@ def test_ruleset_can_be_given_more_than_once(tmp_path):
     assert res.returncode == 0, res.stderr
     assert "Ruleset 'first'" in res.stdout
     assert "Ruleset 'second'" in res.stdout
+
+
+# the labels: templates/labels.json, synced last; a label it does not name is kept
+
+STANDARD_LABELS = {
+    "feat",
+    "fix",
+    "docs",
+    "ci",
+    "deploy",
+    "breaking",
+    "dependencies",
+    "epic",
+    "blocked",
+    "owner-decision",
+    "owner-action",
+    "queue",
+    "priority:high",
+    "priority:medium",
+    "priority:low",
+}
+NO_REFUSAL = "nothing-is-refused"
+LABEL_CALLS = "repos/example-owner/example-repo/labels"
+
+
+def standard_labels() -> list[dict]:
+    return json.loads(LABELS.read_text())
+
+
+def test_the_labels_template_lists_each_standard_label_once():
+    labels = standard_labels()
+    assert {label["name"] for label in labels} == STANDARD_LABELS
+    assert len(labels) == len(STANDARD_LABELS)
+    for label in labels:
+        assert set(label) == {"name", "color", "description"}
+        assert re.fullmatch(r"[0-9a-f]{6}", label["color"]), label
+        assert 0 < len(label["description"]) <= 100, label  # GitHub's limit
+
+
+def release_labels(text: str) -> set[str]:
+    """The label names under every ``labels:`` key of a release.yml."""
+    names: set[str] = set()
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        found = re.match(r"^(\s*)labels:\s*(.*)$", line)
+        if not found:
+            continue
+        indent, rest = len(found.group(1)), found.group(2).split(" #")[0].strip()
+        if rest.startswith("["):
+            items = rest.strip("[]").split(",")
+        else:
+            items = []
+            for item in lines[i + 1 :]:
+                listed = re.match(r"^(\s*)-\s*(.+)$", item)
+                if not listed or len(listed.group(1)) < indent:
+                    break
+                items.append(listed.group(2))
+        names |= {item.strip().strip("'\"") for item in items if item.strip()}
+    return names - {"*"}
+
+
+def test_release_labels_parse_both_list_forms():
+    text = (
+        "a:\n  labels:\n    - feat\n    - 'fix'\n  x: 1\nb:\n  labels: [docs, \"*\"]\n"
+    )
+    assert release_labels(text) == {"feat", "fix", "docs"}
+
+
+def test_every_release_yml_label_is_a_standard_label():
+    if not RELEASE.exists():
+        pytest.skip("templates/release.yml is not here yet")
+    names = release_labels(RELEASE.read_text())
+    assert names, "templates/release.yml names no label"
+    assert names <= {label["name"] for label in standard_labels()}
+
+
+def test_dry_run_plans_a_create_for_each_standard_label():
+    res = run("owner/repo", "--dry-run")
+    assert res.returncode == 0, res.stderr
+    out = res.stdout
+    assert out.count("DRY RUN: gh api --method POST repos/owner/repo/labels") == len(
+        STANDARD_LABELS
+    )
+    for label in standard_labels():
+        assert json.dumps(label, separators=(",", ":")) in out
+    assert "--method DELETE" not in out
+    assert out.rstrip().endswith("Done (dry run: nothing was changed)")
+
+
+def test_no_labels_leaves_the_labels_alone():
+    res = run("owner/repo", "--dry-run", "--no-labels")
+    assert res.returncode == 0, res.stderr
+    assert "labels" not in res.stdout.lower()
+
+
+def test_a_custom_labels_file_replaces_the_standard_one(tmp_path):
+    custom = tmp_path / "labels.json"
+    custom.write_text(
+        json.dumps([{"name": "triage", "color": "#ABCDEF", "description": "New"}])
+    )
+    res = run("owner/repo", "--dry-run", "--labels", str(custom))
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.count("repos/owner/repo/labels") == 1
+    assert '{"name":"triage","color":"abcdef","description":"New"}' in res.stdout
+    missing = run("owner/repo", "--dry-run", "--labels", str(tmp_path / "no.json"))
+    assert missing.returncode == 1
+    assert "labels file not found" in missing.stderr
+    custom.write_text(json.dumps({"name": "triage"}))
+    assert run("owner/repo", "--dry-run", "--labels", str(custom)).returncode == 1
+
+
+def label_calls(log: str) -> list[str]:
+    return [
+        call for call in log.splitlines() if "--method" in call and "/labels" in call
+    ]
+
+
+def test_sync_creates_missing_updates_changed_and_keeps_custom_labels(tmp_path):
+    existing = [
+        next(label for label in standard_labels() if label["name"] == "feat"),
+        {"name": "Priority:High", "color": "FF0000", "description": "old"},
+        {"name": "wontfix", "color": "ffffff", "description": "a custom label"},
+    ]
+    res, log = run_with_stub_gh(tmp_path, NO_REFUSAL, GH_LABELS=json.dumps(existing))
+    assert res.returncode == 0, res.stderr
+    calls = label_calls(log)
+    assert not any("DELETE" in call or "wontfix" in call for call in calls)
+    assert "Label 'feat': up to date" in res.stdout
+    assert not any('"feat"' in call for call in calls)
+    patches = [call for call in calls if "--method PATCH" in call]
+    assert len(patches) == 1
+    assert f"{LABEL_CALLS}/Priority%3AHigh " in patches[0]
+    assert '"new_name":"priority:high","color":"b60205"' in patches[0]
+    posts = [call for call in calls if f"--method POST {LABEL_CALLS} " in call]
+    assert len(posts) == len(STANDARD_LABELS) - 2
+
+
+def test_sync_is_idempotent(tmp_path):
+    res, log = run_with_stub_gh(
+        tmp_path, NO_REFUSAL, GH_LABELS=json.dumps(standard_labels())
+    )
+    assert res.returncode == 0, res.stderr
+    assert label_calls(log) == []
+    assert res.stdout.count(": up to date") == len(STANDARD_LABELS)
+
+
+def test_a_failed_label_list_creates_each_and_updates_what_exists(tmp_path):
+    res, log = run_with_stub_gh(tmp_path, '"name":"feat"', GH_LABELS_FAIL="1")
+    assert res.returncode == 0, res.stderr
+    assert "warning: could not list the labels" in res.stderr
+    assert "warning: GitHub refused to create label 'feat'" in res.stderr
+    calls = label_calls(log)
+    assert len([c for c in calls if "--method POST" in c]) == len(STANDARD_LABELS)
+    assert [c for c in calls if "--method PATCH" in c] == [
+        (
+            f"api --method PATCH {LABEL_CALLS}/feat --input - "
+            '{"new_name":"feat","color":"0e8a16",'
+            '"description":"Anewfeatureorbehaviour(branchfeat/)"}'
+        )
+    ]
+    assert res.stdout.rstrip().endswith("Done")
 
 
 # templates/rulesets/main.json: the ticket's four rules; the owner's bypass works
