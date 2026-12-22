@@ -53,6 +53,7 @@ rules.
 | `docs/project-management.md` | tickets, epics, labels, the `owner-decision`, `blocked` and `owner-action` handoffs, and closing a milestone |
 | `docs/roadmap.md` | the roadmap is the milestones: one per release plus `Backlog`, no hand-edited `ROADMAP.md`, and a cross-project board that repeats no milestone state |
 | `templates/rulesets/version-tags.json` | the tag ruleset `tools/repo-settings.sh` applies: only the owner can create, move or delete a `v*` tag |
+| `docs/agent-guards.md` | the guard in Codex, Gemini CLI, Cursor and GitHub Copilot: the `--format` each needs, its hook settings, and how each was verified |
 | `docs/versioning.md` | the versioning and release standard for a project: SemVer or CalVer, what makes a patch, a minor or a major, the deprecation window, deployer `Note:` lines, and GitHub Releases as the changelog |
 | `tests/fixtures/` | the three small projects (Node, Python, Docker) this repository's own CI runs `node-lint`, `python-lint` (with the newer ruff the Python project pins), `type-check`, `test-docker` and `image` on, so every workflow runs here before a tag moves |
 
@@ -674,12 +675,10 @@ the user file `~/.claude/settings.json` takes the same keys, and is the owner's 
 GitHub refuses a push and a forced push to main where the ruleset is applied, and an agent identity holds no
 bypass (`templates/rulesets/main.json`, "Agent identities", below); nothing on GitHub's side stops `git stash`, a
 reset or `--no-verify`. Codex, Gemini CLI, Cursor and GitHub Copilot each document a hook that runs before a shell
-command and can refuse it: Codex `PreToolUse` in `hooks.json` (exit code 2, the reason on stderr), Gemini CLI
-`BeforeTool` in its `settings.json` (the shell tool is `run_shell_command`; exit code 2), Cursor
-`beforeShellExecution` in `.cursor/hooks.json` (exit code 2, or `"permission": "deny"`), Copilot `preToolUse` in
-`.github/hooks/*.json` (`"permissionDecision": "deny"`). Read in each tool's documentation on 2026-11-13. Not
-verified: none of them was run with `guard.py`, and each sends its own input, so the guard may need a small
-adapter there.
+command and can refuse it. The guard reads each one's input with `--format` (`codex`, `gemini`, `cursor`,
+`copilot`, or `auto`, the default, which tells them apart). [docs/agent-guards.md](docs/agent-guards.md) has the
+hook settings for each tool, the documentation each was checked against and when, and which were verified live:
+only Claude Code; the others are verified by documentation.
 
 ### The rulesets' bypass actor
 
