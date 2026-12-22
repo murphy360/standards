@@ -48,6 +48,10 @@ REPLACED = (
     "secret-scan",
 )
 NOT_AN_ACTION_INPUT = {"runs-on", "standards-ref"}  # the job's own, and not needed
+ACTION_ONLY_INPUTS = {
+    "zizmor-version",
+    "hadolint-version",
+}  # checks-only until a workflow exists
 ENV_OF = {
     "checks": "CHECKS",
     "working-directory": "WORKING_DIRECTORY",
@@ -65,6 +69,8 @@ ENV_OF = {
     "check-ruff-version": "CHECK_RUFF_VERSION",
     "shellcheck-version": "SHELLCHECK_VERSION",
     "actionlint-version": "ACTIONLINT_VERSION",
+    "zizmor-version": "ZIZMOR_VERSION",
+    "hadolint-version": "HADOLINT_VERSION",
     "full-history": "FULL_HISTORY",
 }
 INLINE_INPUT_RE = re.compile(
@@ -471,9 +477,19 @@ def test_every_input_of_a_workflow_has_its_equal_in_the_action(workflow):
         assert ours[name] == default, f"`{name}`: {ours[name]!r} is not {default!r}"
 
 
+def test_image_yml_leaves_container_scanning_off_by_default():
+    image = (WORKFLOWS / "image.yml").read_text()
+    inputs = image.split("    inputs:\n", 1)[1].split("\n    outputs:", 1)[0]
+    assert "scan: {type: boolean, default: false" in inputs
+    assert 'scan-severity: {type: string, default: "CRITICAL,HIGH"' in inputs
+    assert "scan-ignore-unfixed: {type: boolean, default: true" in inputs
+    assert "trivy-image-scan.sh" in image
+    assert "load: ${{ inputs.scan && !inputs.push }}" in image
+
+
 def test_the_action_takes_nothing_a_workflow_does_not_but_the_list_of_checks():
     known = set().union(*(workflow_inputs(name) for name in REPLACED))
-    assert set(action_inputs()) - known == {"checks"}
+    assert set(action_inputs()) - known == {"checks"} | ACTION_ONLY_INPUTS
     assert not NOT_AN_ACTION_INPUT & set(action_inputs())
     assert action_inputs()["checks"] == run_checks.DEFAULT
     listed = ACTION.split("  checks:\n    description: ", 1)[1].splitlines()[0]
@@ -497,7 +513,14 @@ def test_each_input_reaches_the_script_under_the_name_the_script_reads():
     # every variable a step script reads is one the action's step sets
     scripts = "".join(p.read_text() for p in sorted((TOOLS / "steps").glob("*.sh")))
     read = set(re.findall(r'"\$([A-Z][A-Z_]+)"', scripts))
-    own = {"GITHUB_WORKSPACE", "GITLEAKS_IMAGE", "PWD"}  # the runner's, a script's
+    own = {
+        "GITHUB_WORKSPACE",
+        "GITLEAKS_IMAGE",
+        "PWD",
+        "TRIVY_IMAGE_REF",
+        "TRIVY_SEVERITY",
+        "TRIVY_IGNORE_UNFIXED",
+    }  # the runner's, image.yml's scan step, or a script's
     assert read - own <= set(ENV_OF.values()) | {"EVENT", "PR_BASE", "BEFORE"}
 
 

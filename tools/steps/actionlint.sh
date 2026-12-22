@@ -7,7 +7,7 @@
 #   actionlint.sh 1.7.7      # that release
 #
 # It runs in the root of the project's checkout.
-set -e
+set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 image="$(sh "$here/../image-ref.sh" actionlint "${1:-}")"
-docker run --rm -v "$PWD:/repo" -w /repo "$image" -color
+docker run --rm --network none -v "$PWD:/repo:ro" -w /repo "$image" -color

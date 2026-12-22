@@ -35,9 +35,9 @@ moves nothing unless the two hold the same text: it never merges two files.
 Without the flag no file is moved.
 
 ``--all`` also copies the pull request template, the pre-commit config,
-``dependabot.yml``, the issue templates, the agent settings and guard
-(``.claude/settings.json``, ``.claude/guard.py``) and ``.github/CODEOWNERS``
-when the project lacks them, both
+``dependabot.yml``, ``release.yml`` (the sections of GitHub's release notes),
+the issue templates, the agent settings and guard (``.claude/settings.json``,
+``.claude/guard.py``) and ``.github/CODEOWNERS`` when the project lacks them, both
 instruction files when the project has none, and the ``CLAUDE.md`` that imports
 an ``AGENTS.md`` standing alone. An existing file is kept unless ``--overwrite``
 is given. The rulesets are never copied: ``repo-settings.sh`` applies them.
@@ -77,6 +77,7 @@ COPIES = (  # (the template, where a project keeps it), for --all
     ("pull_request_template.md", ".github/pull_request_template.md"),
     ("pre-commit-config.yaml", ".pre-commit-config.yaml"),
     ("dependabot.yml", ".github/dependabot.yml"),
+    ("release.yml", ".github/release.yml"),
     ("ISSUE_TEMPLATE/ticket.md", f"{ISSUES}/ticket.md"),
     ("ISSUE_TEMPLATE/config.yml", f"{ISSUES}/config.yml"),
     ("claude/settings.json", ".claude/settings.json"),
@@ -570,8 +571,9 @@ def parse_args(argv) -> argparse.Namespace:
         "--all",
         action="store_true",
         help="also copy the pull request template, the pre-commit config, "
-        "dependabot.yml, the issue templates, the agent settings and guard, "
-        "CODEOWNERS and the instruction files when the project lacks them",
+        "dependabot.yml, release.yml, the issue templates, the agent settings "
+        "and guard, CODEOWNERS and the instruction files when the project lacks "
+        "them",
     )
     ap.add_argument(
         "--overwrite",

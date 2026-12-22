@@ -14,7 +14,7 @@ updates:
   - package-ecosystem: pip        # pyproject.toml: the standard's default ruff, the one place it is written
     directory: /
     schedule: {interval: weekly}
-  - package-ecosystem: docker     # the images the workflows run: shellcheck, actionlint, gitleaks and alpine,
+  - package-ecosystem: docker     # shellcheck, actionlint, gitleaks, zizmor, hadolint, trivy and alpine in tools/images
     directory: /tools/images      # each by tag and digest in a Dockerfile of its own (tools/image-ref.sh reads them)
     schedule: {interval: weekly}
   - package-ecosystem: npm        # the node-lint fixture: ESLint, Prettier and TypeScript, as a project has them

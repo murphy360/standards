@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
 WORKFLOWS = ROOT / ".github" / "workflows"
 STEPS = ROOT / "tools" / "steps"
 IMAGES = ROOT / "tools" / "images"
@@ -28,6 +29,8 @@ CHECKS = (
     "actionlint",
     "secret-scan",
 )
+# Step scripts the checks action runs alone; no reusable workflow uses them yet.
+ACTION_ONLY_STEPS = frozenset({"zizmor.sh", "hadolint.sh"})
 TOOLS_STEP = "- name: The standards' tools, from the commit this workflow was called at"
 RUN_RE = re.compile(r"^\s+(?:- )?run: (.*)$", re.MULTILINE)
 SCRIPT_RUN_RE = re.compile(
@@ -149,6 +152,14 @@ def test_a_check_workflow_holds_no_shell_but_the_step_that_fetches_the_tools(nam
         assert (ROOT / "tools" / hit.group(2)).is_file(), run
 
 
+def test_every_bash_step_script_uses_pipefail():
+    for path in sorted(STEPS.glob("*.sh")):
+        if path.name == "take-ownership.sh":
+            continue
+        head = path.read_text().splitlines()[:20]
+        assert "set -euo pipefail" in head, path.name
+
+
 def test_every_step_script_is_run_by_a_workflow_and_by_bash():
     """No script is left behind when a workflow goes, and none needs its mode bits:
     a workflow and the action name the shell that runs it."""
@@ -157,12 +168,17 @@ def test_every_step_script_is_run_by_a_workflow_and_by_bash():
     assert [p.name for p in scripts] == [
         "actionlint.sh",
         "code-rules.sh",
+        "hadolint.sh",
         "secret-scan.sh",
         "shell-lint.sh",
         "standards-check.sh",
         "take-ownership.sh",
+        "trivy-image-scan.sh",
+        "zizmor.sh",
     ]
     for path in scripts:
+        if path.name in ACTION_ONLY_STEPS:
+            continue
         shell = "sh" if path.name == "take-ownership.sh" else "bash"
         assert f'{shell} "$RUNNER_TEMP/standards/tools/steps/{path.name}"' in workflows
         first = path.read_text().splitlines()[0]
@@ -215,9 +231,18 @@ def test_shell_lint_gives_shellcheck_every_tracked_script(repo, stubs):
     res = stubs.run(step("shell-lint.sh"), repo)
     assert res.returncode == 0, res.stderr
     args = stubs.args()
-    assert args[:6] == ["run", "--rm", "-v", f"{repo}:/mnt", "-w", "/mnt"]
-    assert args[6] == pinned("shellcheck")
-    assert sorted(args[7:]) == ["deploy/up.sh", "run.sh"]
+    assert args[:8] == [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        f"{repo}:/mnt:ro",
+        "-w",
+        "/mnt",
+    ]
+    assert args[8] == pinned("shellcheck")
+    assert sorted(args[9:]) == ["deploy/up.sh", "run.sh"]
 
 
 def test_shell_lint_takes_another_release_by_its_tag(repo, stubs):
@@ -237,14 +262,24 @@ def test_shell_lint_passes_without_a_script_and_fails_with_a_finding(repo, stubs
     assert res.returncode != 0  # xargs reports that the command failed
 
 
+def test_shell_lint_fails_when_git_ls_files_fails(repo, stubs):
+    import shutil
+
+    shutil.rmtree(repo / ".git")
+    res = stubs.run(step("shell-lint.sh"), repo)
+    assert res.returncode != 0
+
+
 def test_actionlint_runs_its_image_on_the_checkout(repo, stubs):
     res = stubs.run(step("actionlint.sh"), repo)
     assert res.returncode == 0, res.stderr
     assert stubs.args() == [
         "run",
         "--rm",
+        "--network",
+        "none",
         "-v",
-        f"{repo}:/repo",
+        f"{repo}:/repo:ro",
         "-w",
         "/repo",
         pinned("actionlint"),
@@ -253,6 +288,88 @@ def test_actionlint_runs_its_image_on_the_checkout(repo, stubs):
     assert stubs.run(step("actionlint.sh", "1.7.7"), repo).returncode == 0
     assert "rhysd/actionlint:1.7.7" in stubs.args()
     assert stubs.run(step("actionlint.sh"), repo, STUB_EXIT="1").returncode == 1
+
+
+def test_zizmor_runs_offline_on_workflows_and_actions(repo, stubs):
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    commit(
+        repo,
+        {".github/workflows/ci.yml": "on: push\n", "actions/x/action.yml": "runs:\n"},
+    )
+    res = stubs.run(step("zizmor.sh"), repo)
+    assert res.returncode == 0, res.stderr
+    assert stubs.args() == [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        f"{repo}:/repo:ro",
+        "-w",
+        "/repo",
+        "-e",
+        "ZIZMOR_OFFLINE=1",
+        pinned("zizmor"),
+        "--offline",
+        ".github/workflows",
+        "actions",
+    ]
+    assert stubs.run(step("zizmor.sh"), repo, STUB_EXIT="1").returncode == 1
+
+
+def test_zizmor_passes_without_workflows_or_actions(repo, stubs):
+    assert stubs.run(step("zizmor.sh"), repo).returncode == 0
+    assert not stubs.asked.exists()
+
+
+def test_hadolint_runs_on_tracked_dockerfiles(repo, stubs):
+    commit(repo, {"Dockerfile": "FROM alpine:3\n", "notes.txt": "not a dockerfile\n"})
+    (repo / "Dockerfile.scratch").write_text("FROM scratch\n")
+    res = stubs.run(step("hadolint.sh"), repo)
+    assert res.returncode == 0, res.stderr
+    assert stubs.args() == [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        f"{repo}:/repo:ro",
+        "-w",
+        "/repo",
+        pinned("hadolint"),
+        "Dockerfile",
+    ]
+    assert stubs.run(step("hadolint.sh"), repo, STUB_EXIT="1").returncode == 1
+
+
+def test_hadolint_passes_without_a_dockerfile(repo, stubs):
+    assert stubs.run(step("hadolint.sh"), repo).returncode == 0
+    assert not stubs.asked.exists()
+
+
+def test_trivy_image_scan_asks_trivy_with_the_inputs(tmp_path, stubs):
+    res = stubs.run(
+        ["bash", str(STEPS / "trivy-image-scan.sh")],
+        tmp_path,
+        TRIVY_IMAGE_REF="ghcr.io/org/svc@sha256:abc",
+        TRIVY_SEVERITY="CRITICAL",
+        TRIVY_IGNORE_UNFIXED="false",
+    )
+    assert res.returncode == 0, res.stderr
+    assert stubs.args() == [
+        "run",
+        "--rm",
+        "-v",
+        "/var/run/docker.sock:/var/run/docker.sock",
+        pinned("trivy"),
+        "image",
+        "--severity",
+        "CRITICAL",
+        "--exit-code",
+        "1",
+        "--skip-version-check",
+        "ghcr.io/org/svc@sha256:abc",
+    ]
 
 
 # standards-check.sh
@@ -325,3 +442,80 @@ def test_code_rules_turns_the_inputs_into_flags(repo, stubs, language, given, fl
     assert Path(tool).resolve() == ROOT / "tools" / "code_rules.py"
     assert args == flags
     assert stubs.run(step("code-rules.sh", language), repo, STUB_EXIT="1").returncode
+
+
+# workflow hardening: env-pass expressions, persist-credentials false
+
+
+FORBIDDEN_IN_RUN = re.compile(r"\$\{\{\s*(?:inputs\.|steps\.|toJSON\s*\(\s*needs\s*\))")
+TEMPLATE_CI = ROOT / "templates" / "ci.yml"
+CHECKOUT = "- uses: actions/checkout@"
+
+
+def _run_script_bodies(text: str) -> list[str]:
+    """Each ``run:`` script body in a workflow file (single line or ``|`` block)."""
+    bodies: list[str] = []
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        match = re.match(r"^(\s+)run: (.*)$", lines[i])
+        if not match:
+            i += 1
+            continue
+        indent = len(match.group(1))
+        rest = match.group(2)
+        if rest == "|":
+            i += 1
+            body: list[str] = []
+            while i < len(lines):
+                line = lines[i]
+                if line.strip() and len(line) - len(line.lstrip()) <= indent:
+                    break
+                body.append(line)
+                i += 1
+            bodies.append("\n".join(body))
+            continue
+        if rest == ">":
+            i += 1
+            body = []
+            while i < len(lines):
+                line = lines[i]
+                if line.strip() and len(line) - len(line.lstrip()) <= indent:
+                    break
+                body.append(line)
+                i += 1
+            bodies.append("\n".join(body))
+            continue
+        bodies.append(rest)
+        i += 1
+    return bodies
+
+
+def _checkout_step_blocks(text: str) -> list[str]:
+    blocks: list[str] = []
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if CHECKOUT in line and not line.lstrip().startswith("#"):
+            blocks.append("\n".join(lines[i : i + 8]))
+    return blocks
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(WORKFLOWS.glob("*.yml")) + [TEMPLATE_CI],
+    ids=lambda p: p.name if p.parent.name == "workflows" else "templates/ci.yml",
+)
+def test_workflows_pass_github_expressions_through_env_not_run(path):
+    for body in _run_script_bodies(path.read_text()):
+        assert not FORBIDDEN_IN_RUN.search(body), (
+            f"{path}: interpolate inputs, steps, or toJSON(needs) only through env, not in run"
+        )
+
+
+def test_every_checkout_turns_off_persisted_credentials():
+    paths = sorted(WORKFLOWS.glob("*.yml")) + [TEMPLATE_CI]
+    for path in paths:
+        blocks = _checkout_step_blocks(path.read_text())
+        assert blocks, f"{path} has no checkout step to check"
+        for block in blocks:
+            assert "persist-credentials: false" in block, path

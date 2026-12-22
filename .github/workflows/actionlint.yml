@@ -54,6 +54,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: sh "$RUNNER_TEMP/standards/tools/steps/take-ownership.sh"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: actionlint
         env:
           VERSION: ${{ inputs.actionlint-version }}

@@ -32,6 +32,7 @@ jobs:
       - uses: murphy360/standards/actions/take-ownership@v3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0  # the secret scan reads the commits of the change, so it needs the history
       - uses: murphy360/standards/actions/checks@v3
         with:
@@ -54,6 +55,10 @@ jobs:
           # check-agent-settings: false     # .claude/settings.json is not required
           # check-ruff-version: false       # the ruff versions the project names may differ
           # full-history: true  # the secret scan reads every commit, not only this change's: once when adopting
+          # checks: standards-check python-lint shell-lint actionlint secret-scan layering reuse glossary zizmor hadolint
+          #                # opt-in until v4: zizmor audits workflows and actions; hadolint lints tracked Dockerfile* files
+          # zizmor-version: 1.33.0    # another zizmor release, by its tag (default: the pin in murphy360/standards)
+          # hadolint-version: v2.13.0  # another hadolint release, by its tag (default: the pin in murphy360/standards)
       # A second lint, in another directory or for another language, is a second step. It runs after a failure too.
       # - if: ${{ !cancelled() }}
       #   uses: murphy360/standards/actions/checks@v3
@@ -86,6 +91,8 @@ jobs:
       push: ${{ github.event_name != 'pull_request' }}
       runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
       # arm64: false   # amd64 alone, for a project with no arm64 runner (the standards README, "Self-hosted runners")
+      # scan: true  # trivy on the built image per architecture (default false); scan-severity and scan-ignore-unfixed
+      #             # match image.yml's inputs
     permissions:
       contents: read
       packages: write
@@ -99,7 +106,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Every job that ran passed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
-          echo '${{ toJSON(needs) }}' > needs.json
+          echo "$NEEDS_JSON" > needs.json
           cat needs.json
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' needs.json

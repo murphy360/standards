@@ -58,6 +58,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: sh "$RUNNER_TEMP/standards/tools/steps/take-ownership.sh"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       # A tag of this job's own: on a self-hosted runner the jobs share one Docker, and two jobs of one commit (two
       # targets, say) must not test each other's image.
       - name: The test image's tag
@@ -74,7 +76,13 @@ jobs:
           cache-from: type=gha,scope=test
           cache-to: type=gha,mode=max,scope=test
       - name: Tests
-        run: docker run --rm -v "$PWD:${{ inputs.workdir }}" -w "${{ inputs.workdir }}" "${{ steps.image.outputs.tag }}" sh -c "${{ inputs.command }}"
+        env:
+          WORKDIR: ${{ inputs.workdir }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          COMMAND: ${{ inputs.command }}
+        run: docker run --rm -v "$PWD:${WORKDIR}" -w "${WORKDIR}" "${IMAGE_TAG}" sh -c "${COMMAND}"
       - name: Remove the test image (a self-hosted runner keeps its images)
         if: always() && runner.environment == 'self-hosted' && steps.image.outputs.tag != ''
-        run: docker image rm "${{ steps.image.outputs.tag }}" || true
+        env:
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: docker image rm "${IMAGE_TAG}" || true
