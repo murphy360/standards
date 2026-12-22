@@ -6,6 +6,8 @@
 #       # with: {command: "pytest -q", runs-on: '["self-hosted", "linux"]'}   # a self-hosted runner
 # On a self-hosted runner the job takes back the workspace first (a container of an earlier job may have left files
 # that belong to root), and removes the test image it loaded at the end, so the runner's disk does not fill up.
+# cpus limits the job on a machine it shares: the test container (docker run --cpus) and the buildx builder that
+# builds its image. Empty, the default, sets no limit (with: {command: "pytest -q", cpus: "2"}).
 name: test-docker
 on:
   workflow_call:
@@ -17,6 +19,7 @@ on:
       target: {type: string, default: ""}
       workdir: {type: string, default: "/src", description: "where the checkout is mounted in the container"}
       build-record-retention-days: {type: number, default: 2, description: "days GitHub keeps each build record artifact (*.dockerbuild); the repository's setting is 90 by default"}
+      cpus: {type: string, default: "", description: "CPUs the test container and the buildx builder may use, as --cpus takes it (2, 1.5); empty: no limit"}
 permissions:
   contents: read
 # docker/build-push-action uploads a build record of every build, an artifact named <repo>~<id>.dockerbuild. It
@@ -32,9 +35,9 @@ jobs:
       # A self-hosted runner keeps its workspace, and a container of the job before may have left files there that
       # belong to root. These two steps take them back before the checkout, as every check workflow does. They fetch
       # the standards' tools (take-ownership.sh) from the commit this workflow was called at, into the runner's temp
-      # directory. A GitHub-hosted runner starts clean, so it skips both.
+      # directory. A GitHub-hosted runner starts clean, so it skips both. cpus needs the tools too.
       - name: The standards' tools, from the commit this workflow was called at
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' || inputs.cpus != ''
         working-directory: ${{ runner.temp }}
         env:
           WORKFLOW_REPOSITORY: ${{ fromJSON(toJSON(job)).workflow_repository }}
@@ -65,7 +68,17 @@ jobs:
       - name: The test image's tag
         id: image
         run: echo "tag=test-image:${{ github.sha }}-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')" >> "$GITHUB_OUTPUT"
+      # The builder is a container of its own (the docker-container driver), a sibling of the runner's, so a limit on
+      # the runner's container never reaches it: it takes its own, as driver options.
+      - name: The CPU limit (cpus)
+        id: cpu
+        if: inputs.cpus != ''
+        env:
+          CPUS: ${{ inputs.cpus }}
+        run: bash "$RUNNER_TEMP/standards/tools/steps/cpu-limit.sh"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          driver-opts: ${{ steps.cpu.outputs.driver-opts }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: ${{ inputs.context }}
@@ -80,7 +93,13 @@ jobs:
           WORKDIR: ${{ inputs.workdir }}
           IMAGE_TAG: ${{ steps.image.outputs.tag }}
           COMMAND: ${{ inputs.command }}
-        run: docker run --rm -v "$PWD:${WORKDIR}" -w "${WORKDIR}" "${IMAGE_TAG}" sh -c "${COMMAND}"
+          CPUS: ${{ inputs.cpus }}
+        run: |
+          limit=()
+          if [ -n "$CPUS" ]; then
+            limit=(--cpus "$CPUS")
+          fi
+          docker run --rm "${limit[@]}" -v "$PWD:${WORKDIR}" -w "${WORKDIR}" "${IMAGE_TAG}" sh -c "${COMMAND}"
       - name: Remove the test image (a self-hosted runner keeps its images)
         if: always() && runner.environment == 'self-hosted' && steps.image.outputs.tag != ''
         env:

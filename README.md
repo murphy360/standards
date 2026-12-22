@@ -17,11 +17,11 @@ rules.
 | `.github/workflows/shell-lint.yml` | shellcheck on every tracked `*.sh`, pinned by digest (v0.12.0, the version the pre-commit template pins) |
 | `.github/workflows/actionlint.yml` | actionlint on the project's workflows, pinned by digest |
 | `.github/workflows/secret-scan.yml` | gitleaks, pinned by digest, on the commits of a pull request or a push; `full-history: true` scans every commit. A finding names the file, the line and the rule, never the secret |
-| `.github/workflows/test-docker.yml` | builds the project's image and runs its tests inside it |
-| `.github/workflows/image.yml` | multi-arch image (amd64 and arm64 on native runners, or amd64 alone with `arm64: false`) pushed to ghcr.io as one manifest list; `scan: true` runs trivy on each architecture's build before push (or on a PR build), with `scan-severity` and `scan-ignore-unfixed`; every image carries the OCI labels (`org.opencontainers.image.source`, `revision`, `version`), so GHCR links it to its repository; only a push from a branch writes the build cache, so a pull request never evicts main's; `sbom: true` and `provenance: true` (off by default) attach an SBOM and SLSA provenance (`mode=max`) to each pushed image |
+| `.github/workflows/test-docker.yml` | builds the project's image and runs its tests inside it; `cpus` limits the test container and its builder |
+| `.github/workflows/image.yml` | multi-arch image (amd64 and arm64 on native runners, or amd64 alone with `arm64: false`) pushed to ghcr.io as one manifest list; `scan: true` runs trivy on each architecture's build before push (or on a PR build), with `scan-severity` and `scan-ignore-unfixed`; every image carries the OCI labels (`org.opencontainers.image.source`, `revision`, `version`), so GHCR links it to its repository; only a push from a branch writes the build cache, so a pull request never evicts main's; `sbom: true` and `provenance: true` (off by default) attach an SBOM and SLSA provenance (`mode=max`) to each pushed image; `cpus` limits each build's builder |
 | `tools/code_rules.py` | the code rules: every file is clean, on every run; each finding printed with its line, rule and fix; every skip, xfail, type ignore and the like carries its reason, and is counted (`--no-silencers` leaves that out); `--eslint` adds the project's ESLint and `--prettier` adds `prettier --check`. CI runs it, and a project runs it as a pre-commit hook |
 | `tools/run_checks.py` | what `actions/checks` runs: each check the step names, whatever the one before it did, then a line per check and the highest exit code; on GitHub a log group per check, an error annotation per failed check and a table in the job summary |
-| `tools/steps/` | the shell of each check step, one script each (`standards-check.sh`, `code-rules.sh`, `shell-lint.sh`, `actionlint.sh`, `zizmor.sh`, `hadolint.sh`, `secret-scan.sh`, `trivy-image-scan.sh`, `take-ownership.sh`): the reusable workflow and the action run the same file where both exist, and the tests run that file |
+| `tools/steps/` | the shell of each check step, one script each (`standards-check.sh`, `code-rules.sh`, `shell-lint.sh`, `actionlint.sh`, `zizmor.sh`, `hadolint.sh`, `secret-scan.sh`, `trivy-image-scan.sh`, `take-ownership.sh`, `cpu-limit.sh`): the reusable workflow and the action run the same file where both exist, and the tests run that file |
 | `tools/layering.py` | the `layering` check: the project's layering contracts, in import-linter's `.importlinter` shape, checked with Python's own `ast`; a broken contract fails, every allowed import names its ticket, and one that no longer happens fails; no `.importlinter`, nothing to check ("Layering contracts and the reuse report", below) |
 | `tools/reuse_report.py` | the `reuse` check: names defined in more than one file and blocks of eight lines or more written twice; on a pull request the job summary says what the change added; it never fails |
 | `tools/glossary.py` | the `glossary` check: `docs/GLOSSARY.md` is what `docs/terms.yaml` gives, and no name is defined twice; `--write` makes the page; `--undefined` lists the bold terms of the docs that no term defines (a report; `--strict` fails on them); no terms file, nothing to check ("The glossary", below) |
@@ -154,7 +154,8 @@ Leave the variable unset and the expression is `ubuntu-latest`, so the jobs stay
   creates (a project's `web`) is never needed before it exists. On a GitHub-hosted runner it does nothing.
 - **Shared machine.** The runners of one machine share its Docker and its `/tmp`. `test-docker.yml` tags its test
   image for the job alone and removes it at the end; `image.yml` passes its digests as job outputs, so nothing of
-  one run is left for the next.
+  one run is left for the next. See "Shared machine: CPU and the image build", below, for the CPU a job uses and the
+  image build on a pull request.
 - **The runner needs** Docker, git, bash and `jq` (the merge job, and the template's `result` job). The tools are
   fetched from GitHub at the commit the workflow was called at, so the runner reaches github.com.
 - **Artifacts.** A self-hosted runner's minutes are free, but its artifacts still count against the account's
@@ -162,6 +163,31 @@ Leave the variable unset and the expression is `ubuntu-latest`, so the jobs stay
   hands each digest to its merge job as a job output. A project's own upload sets a short `retention-days`, and
   one that is only diagnostic sets `continue-on-error: true`. The Docker layer cache (`type=gha`) is the repository's
   Actions cache, which GitHub evicts by itself.
+
+### Shared machine: CPU and the image build
+
+A runner on a machine that also runs services shares that machine's CPUs with them. Two settings keep CI lighter
+there.
+
+- **The image is built after a merge.** In `templates/ci.yml` the `image` job runs on the push to main, not on a
+  pull request. `test` has already built the same Dockerfile up to its test target, so a second build on every
+  push to a pull request only threw its result away. `result` counts the skipped job as passed. The cost: a break in
+  the Dockerfile's final stage, after the test target, shows up after the merge, not before it. A project whose
+  final stage breaks often keeps the pull request build: set the repository variable `IMAGE_ON_PULL_REQUEST` to
+  `true`, and a pull request builds the image again without pushing it, as before.
+- **`cpus` limits a job.** `test-docker.yml` and `image.yml` take `cpus`, a number of CPUs as `docker run --cpus`
+  takes it (`"2"`, `"1.5"`). `test-docker.yml` runs the test container with `--cpus`, and both give the buildx
+  builder the same limit. The builder is a container of the `docker-container` driver, which takes no `cpus`
+  option, so it gets the CFS pair instead: `cpu-period=100000` and `cpu-quota` as that period times the CPUs
+  (Docker's [docker-container driver options](https://docs.docker.com/build/builders/drivers/docker-container/)).
+  Empty, the default, sets no limit, as before. The template shows it, commented out, on `test` and `image`.
+- **A limit on the runner alone does not reach the jobs.** A runner that uses the host's Docker socket starts the
+  test container and the builder through it. They are the runner's siblings, not its children, so a `--cpus` on the
+  runner's own container leaves them unlimited. The limit has to be on each container the job starts, which is
+  what `cpus` does.
+
+A project that copied `templates/ci.yml` before this change keeps building its image on every pull request until
+it changes its own `ci.yml`: add the `image` job's `if:` line from the template, and `cpus` where it wants one.
 
 ## One job runs the quick checks
 

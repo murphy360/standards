@@ -520,7 +520,8 @@ def test_each_input_reaches_the_script_under_the_name_the_script_reads():
         "TRIVY_IMAGE_REF",
         "TRIVY_SEVERITY",
         "TRIVY_IGNORE_UNFIXED",
-    }  # the runner's, image.yml's scan step, or a script's
+        "GITHUB_OUTPUT",
+    }  # the runner's, image.yml's scan step, cpu-limit.sh's output, or a script's
     assert read - own <= set(ENV_OF.values()) | {"EVENT", "PR_BASE", "BEFORE"}
 
 

@@ -5,7 +5,9 @@
 # `node`, `test-docker` and `image` run the other three workflows on the small projects in tests/fixtures, so that
 # every workflow this repository ships runs here before a tag moves. `image` only builds: nothing is published here.
 # `image-amd64` builds amd64 alone (arm64: false), and it and `test-docker` name their runner as a JSON list, the
-# form a self-hosted runner's labels take.
+# form a self-hosted runner's labels take. `test-docker` and `image-amd64` set `cpus`, so the limit of a shared
+# machine is tried; `image` leaves it unset. A project's template builds its image only after a merge, but here
+# both image jobs run on every pull request: this CI is the test of image.yml.
 # `lint-pinned` runs python-lint on the fixture that pins its own, newer ruff (project-ruff).
 # No ruff version is written here: tools/ruff_version.py reads the default from pyproject.toml.
 # `types` runs type-check on this repository's own tools, `types-python` on a small project with a dependency to
@@ -67,6 +69,7 @@ jobs:
       file: tests/fixtures/docker-project/Dockerfile
       command: sh tests/fixtures/docker-project/test.sh
       runs-on: '["ubuntu-latest"]'   # the JSON-list form a self-hosted runner uses
+      cpus: "1.5"   # the test container and its builder, limited as on a shared machine
   image:
     uses: ./.github/workflows/image.yml
     with:
@@ -87,6 +90,7 @@ jobs:
       push: false
       arm64: false   # one build, amd64, as on a project with no arm64 runner
       runs-on: '["ubuntu-latest"]'
+      cpus: "2"   # the builder, limited as on a shared machine
     permissions:
       contents: read
       packages: write

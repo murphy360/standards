@@ -10,6 +10,7 @@ can leave arm64 out. These tests read the files only, with no YAML library.
 import re
 from pathlib import Path
 
+import pytest
 from test_same_ref import tools_shell
 from test_selftest import ci_jobs, reusable
 from test_steps import _run_script_bodies
@@ -144,8 +145,9 @@ def test_the_action_takes_ownership_from_the_workspace():
 
 
 def test_the_container_jobs_fetch_the_tools_as_the_check_workflows_do():
-    """test-docker and image fetch the tools only for take-ownership, so only on a
-    self-hosted runner, from the commit the workflow was called at."""
+    """test-docker and image fetch the tools for take-ownership on a self-hosted
+    runner, and for the scan or the CPU limit when asked, from the commit the
+    workflow was called at."""
     for name in ("test-docker", "image"):
         # These two declare no standards-ref, so their fetch step names the
         # workflow commit alone. The rest of the step is the check workflows'.
@@ -159,10 +161,13 @@ def test_the_container_jobs_fetch_the_tools_as_the_check_workflows_do():
         )[1]
         if name == "image":
             assert step.startswith(
-                "        if: runner.environment == 'self-hosted' || inputs.scan\n"
+                "        if: runner.environment == 'self-hosted' || inputs.scan "
+                "|| inputs.cpus != ''\n"
             )
         else:
-            assert step.startswith("        if: runner.environment == 'self-hosted'\n")
+            assert step.startswith(
+                "        if: runner.environment == 'self-hosted' || inputs.cpus != ''\n"
+            )
 
 
 def test_nothing_is_kept_in_the_shared_tmp():
@@ -198,3 +203,82 @@ def test_test_docker_tags_its_image_per_job_and_removes_it():
     for body in _run_script_bodies(test_docker):
         assert "${{ inputs." not in body
         assert "${{ steps." not in body
+
+
+CPUS_INPUT = '      cpus: {type: string, default: "", description: "CPUs '
+CPU_STEP = (
+    "- name: The CPU limit (cpus)\n"
+    "id: cpu\n"
+    "if: inputs.cpus != ''\n"
+    "env:\n"
+    "CPUS: ${{ inputs.cpus }}\n"
+    'run: bash "$RUNNER_TEMP/standards/tools/steps/cpu-limit.sh"\n'
+)
+BUILDX = "- uses: docker/setup-buildx-action@"
+
+
+@pytest.mark.parametrize(("name", "job"), [("test-docker", "test"), ("image", "build")])
+def test_cpus_limits_the_builder_and_is_empty_by_default(name, job):
+    """Empty, no step runs and driver-opts is empty: the builder as before. Set,
+    the builder (a sibling container of the runner's) takes the CFS pair."""
+    workflow = text(f"{name}.yml")
+    assert CPUS_INPUT in workflow
+    steps = steps_of(ci_jobs(workflow)[job])
+    limit = [i for i, s in enumerate(steps) if s == CPU_STEP]
+    buildx = [i for i, s in enumerate(steps) if s.startswith(BUILDX)]
+    assert len(limit) == 1 and len(buildx) == 1, (name, steps)
+    assert limit[0] < buildx[0]
+    assert steps[buildx[0]].endswith(
+        "with:\ndriver-opts: ${{ steps.cpu.outputs.driver-opts }}\n"
+    )
+
+
+def test_cpus_limits_the_test_container():
+    steps = steps_of(ci_jobs(text("test-docker.yml"))["test"])
+    tests = next(s for s in steps if s.startswith("- name: Tests\n"))
+    assert "CPUS: ${{ inputs.cpus }}\n" in tests
+    assert 'limit=(--cpus "$CPUS")\n' in tests
+    assert 'docker run --rm "${limit[@]}" ' in tests
+
+
+def test_the_template_builds_the_image_after_a_merge_only():
+    """A pull request runs checks, test and result; a push to main builds and
+    pushes. IMAGE_ON_PULL_REQUEST keeps the pull request build, unpushed."""
+    jobs = ci_jobs(TEMPLATE)
+    image = jobs["image"]
+    ifs = [line for line in image if line.startswith("    if:")]
+    assert ifs == [
+        "    if: github.event_name != 'pull_request' "
+        "|| vars.IMAGE_ON_PULL_REQUEST == 'true'"
+    ]
+    assert "      push: ${{ github.event_name != 'pull_request' }}" in image
+    assert "  push:\n    branches: [main]\n" in TEMPLATE
+    for name in ("checks", "test", "result"):
+        assert not [line for line in jobs[name] if line.startswith("    if: github")]
+    result = "\n".join(jobs["result"])
+    assert "    needs: [checks, test, image]" in result
+    assert '.result == "success" or .result == "skipped"' in result
+    readme = (ROOT / "README.md").read_text()
+    section = readme.split("\n### Shared machine: CPU and the image build\n", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    for words in (
+        "IMAGE_ON_PULL_REQUEST",
+        "`cpus`",
+        "siblings",
+        "cpu-quota",
+        "docs.docker.com/build/builders/drivers/docker-container",
+        "its own `ci.yml`",
+    ):
+        assert words in section, words
+
+
+def test_this_repository_still_builds_the_image_on_a_pull_request():
+    """Its own CI is the test of image.yml: no `if:` keeps the image jobs off a
+    pull request, and one of them tries the CPU limit."""
+    own = ci_jobs((WORKFLOWS / "ci.yml").read_text())
+    for name in ("image", "image-amd64"):
+        assert own[name][0] == "    uses: ./.github/workflows/image.yml", name
+        assert not [line for line in own[name] if line.startswith("    if:")]
+    assert any(line.startswith('      cpus: "2"') for line in own["image-amd64"])
+    assert not [line for line in own["image"] if "cpus" in line]
+    assert any(line.startswith("      cpus: ") for line in own["test-docker"])

@@ -19,6 +19,8 @@
 # (actions/attest-build-provenance), which need id-token: write and attestations: write: a workflow that asked for
 # those would fail in every caller that does not grant them, so they wait for v4. A build that is not pushed (push:
 # false) attaches neither: the docker exporter and a cache-only build keep no attestations.
+# cpus limits each build's buildx builder, a container of its own, to that many CPUs on a machine it shares. Empty,
+# the default, sets no limit. The merge job builds nothing and takes none.
 name: image
 on:
   workflow_call:
@@ -38,6 +40,7 @@ on:
       sbom: {type: boolean, default: false, description: "attach an SBOM attestation to each pushed image (needs packages: write only)"}
       provenance: {type: boolean, default: false, description: "attach SLSA provenance at mode=max to each pushed image; false keeps build-push-action's default"}
       build-record-retention-days: {type: number, default: 2, description: "days GitHub keeps each build record artifact (*.dockerbuild); the repository's setting is 90 by default"}
+      cpus: {type: string, default: "", description: "CPUs each build's buildx builder may use, as --cpus takes it (2, 1.5); empty: no limit"}
     outputs:
       digest: {description: "the manifest list digest", value: "${{ jobs.merge.outputs.digest }}"}
 permissions:
@@ -72,9 +75,9 @@ jobs:
       # A self-hosted runner keeps its workspace, and a container of the job before may have left files there that
       # belong to root. These two steps take them back before the checkout, as every check workflow does. They fetch
       # the standards' tools (take-ownership.sh) from the commit this workflow was called at, into the runner's temp
-      # directory. A GitHub-hosted runner starts clean, so it skips both.
+      # directory. A GitHub-hosted runner starts clean, so it skips both. The scan and cpus need the tools too.
       - name: The standards' tools, from the commit this workflow was called at
-        if: runner.environment == 'self-hosted' || inputs.scan
+        if: runner.environment == 'self-hosted' || inputs.scan || inputs.cpus != ''
         working-directory: ${{ runner.temp }}
         env:
           WORKFLOW_REPOSITORY: ${{ fromJSON(toJSON(job)).workflow_repository }}
@@ -100,7 +103,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # The builder is a container of its own (the docker-container driver), a sibling of the runner's, so a limit on
+      # the runner's container never reaches it: it takes its own, as driver options.
+      - name: The CPU limit (cpus)
+        id: cpu
+        if: inputs.cpus != ''
+        env:
+          CPUS: ${{ inputs.cpus }}
+        run: bash "$RUNNER_TEMP/standards/tools/steps/cpu-limit.sh"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          driver-opts: ${{ steps.cpu.outputs.driver-opts }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         if: inputs.push
         with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
