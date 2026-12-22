@@ -39,7 +39,7 @@ name: checks
 description: The quick checks of a murphy360 project in one step. Every check runs, and the step fails at the end if one failed.
 inputs:
   checks:
-    description: "the checks to run, separated by spaces: standards-check, python-lint, node-lint, shell-lint, actionlint, secret-scan, layering, reuse, glossary"
+    description: "the checks to run, separated by spaces: standards-check, python-lint, node-lint, shell-lint, actionlint, zizmor, hadolint, secret-scan, layering, reuse, glossary"
     default: "standards-check python-lint shell-lint actionlint secret-scan layering reuse glossary"
   python-version:
     description: "the Python that runs the tools and ruff"
@@ -92,6 +92,12 @@ inputs:
   actionlint-version:
     description: "actionlint: another actionlint release, by its tag (default: the release tools/images/Dockerfile.actionlint pins by digest)"
     default: ""
+  zizmor-version:
+    description: "zizmor: another zizmor release, by its tag (default: the release tools/images/Dockerfile.zizmor pins by digest)"
+    default: ""
+  hadolint-version:
+    description: "hadolint: another hadolint release, by its tag (default: the release tools/images/Dockerfile.hadolint pins by digest)"
+    default: ""
   full-history:
     description: "secret-scan: scan every commit HEAD reaches, not only the commits of this change"
     default: "false"
@@ -127,6 +133,8 @@ runs:
         CHECK_RUFF_VERSION: ${{ inputs.check-ruff-version }}
         SHELLCHECK_VERSION: ${{ inputs.shellcheck-version }}
         ACTIONLINT_VERSION: ${{ inputs.actionlint-version }}
+        ZIZMOR_VERSION: ${{ inputs.zizmor-version }}
+        HADOLINT_VERSION: ${{ inputs.hadolint-version }}
         FULL_HISTORY: ${{ inputs.full-history }}
         # the secret scan's range (tools/steps/secret-scan.sh), and the base reuse compares with
         EVENT: ${{ github.event_name }}

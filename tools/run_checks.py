@@ -12,6 +12,8 @@ A check is named after the reusable workflow that runs the same step:
 * ``node-lint``: the same install, ``npm ci``, then ``steps/code-rules.sh node``;
 * ``shell-lint``: ``steps/shell-lint.sh`` (shellcheck);
 * ``actionlint``: ``steps/actionlint.sh``;
+* ``zizmor``: ``steps/zizmor.sh`` (GitHub Actions static analysis; offline);
+* ``hadolint``: ``steps/hadolint.sh`` (Dockerfile linter);
 * ``secret-scan``: ``steps/secret-scan.sh`` (gitleaks);
 * ``layering``: ``layering.py``, the contracts of the project's ``.importlinter``;
   without one it passes;
@@ -29,7 +31,7 @@ the root of the checkout, which is the directory this file is run in. ``reuse``
 reads ``PATHS`` as the lints do; ``layering`` does not, as its contracts name what
 they cover. Every other input is a variable the step script reads itself (each
 script's header lists its own). This file reads ``CHECKS``, ``WORKING_DIRECTORY``,
-``SHELLCHECK_VERSION``, ``ACTIONLINT_VERSION``, and for ``reuse`` ``PATHS``,
+``SHELLCHECK_VERSION``, ``ACTIONLINT_VERSION``, ``ZIZMOR_VERSION``, ``HADOLINT_VERSION``, and for ``reuse`` ``PATHS``,
 ``EVENT``, ``PR_BASE`` and ``GITHUB_STEP_SUMMARY``.
 
 Every check runs, also after one failed, so one run reports every tool's findings.
@@ -62,6 +64,8 @@ PARTS = (
     "node-lint",
     "shell-lint",
     "actionlint",
+    "zizmor",
+    "hadolint",
     "secret-scan",
     "layering",
     "reuse",
@@ -112,6 +116,8 @@ def commands(part: str, env: dict[str, str]) -> list[Command]:
         ],
         "shell-lint": [(step("shell-lint.sh", env.get("SHELLCHECK_VERSION", "")), ".")],
         "actionlint": [(step("actionlint.sh", env.get("ACTIONLINT_VERSION", "")), ".")],
+        "zizmor": [(step("zizmor.sh", env.get("ZIZMOR_VERSION", "")), ".")],
+        "hadolint": [(step("hadolint.sh", env.get("HADOLINT_VERSION", "")), ".")],
         "secret-scan": [(step("secret-scan.sh"), ".")],
         "layering": [([sys.executable, str(TOOLS / "layering.py")], lint_dir)],
         "reuse": [(reuse_command(env), lint_dir)],
