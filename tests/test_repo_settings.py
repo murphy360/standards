@@ -258,3 +258,40 @@ def test_pre_commit_config_names_the_tools_it_pins():
     hooks = ("ruff-format", "shellcheck", "actionlint-docker", "gitleaks")
     for hook_id in (*hooks, "code-rules"):
         assert f"id: {hook_id}\n" in text
+
+
+RULESET_LIST_FAILS_STUB = """#!/bin/sh
+# Logs calls; the ruleset list fails (no access), every other call answers [].
+body=""
+case " $* " in *" --input "*) body="$(cat)" ;; esac
+printf '%s %s\\n' "$*" "$(printf '%s' "$body" | tr -d ' \\n')" >> "$GH_LOG"
+case "$*" in
+  "api repos/example-owner/example-repo/rulesets") exit 1 ;;
+esac
+echo '[]'
+"""
+
+
+def test_a_ruleset_list_that_fails_still_creates_the_ruleset(tmp_path):
+    ruleset = tmp_path / "main.json"
+    ruleset.write_text(json.dumps({"name": "main", "rules": []}))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(RULESET_LIST_FAILS_STUB)
+    (bin_dir / "gh").chmod(0o755)
+    log = tmp_path / "gh.log"
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "GH_CONFIG_DIR": str(tmp_path / "no-login"),
+        "GH_LOG": str(log),
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "example-owner/example-repo", "--ruleset", str(ruleset)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "--method POST repos/example-owner/example-repo/rulesets" in log.read_text()
