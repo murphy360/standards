@@ -54,6 +54,7 @@ rules.
 | `docs/roadmap.md` | the roadmap is the milestones: one per release plus `Backlog`, no hand-edited `ROADMAP.md`, and a cross-project board that repeats no milestone state |
 | `templates/rulesets/version-tags.json` | the tag ruleset `tools/repo-settings.sh` applies: only the owner can create, move or delete a `v*` tag |
 | `docs/versioning.md` | the versioning and release standard for a project: SemVer or CalVer, what makes a patch, a minor or a major, the deprecation window, deployer `Note:` lines, and GitHub Releases as the changelog |
+| `skills/` | the cross-agent skills, one `SKILL.md` each in the open SKILL.md format: `implement-ticket`, `write-ticket`, `cut-release`, `adopt-standards`, `triage-dependabot` and `review-pr`; each gives the steps and points to the README, the docs and the templates ("Skills", below) |
 | `tests/fixtures/` | the three small projects (Node, Python, Docker) this repository's own CI runs `node-lint`, `python-lint` (with the newer ruff the Python project pins), `type-check`, `test-docker` and `image` on, so every workflow runs here before a tag moves |
 
 The five quick checks (standards-check, python-lint or node-lint, shell-lint, actionlint, secret-scan) exist twice:
@@ -82,6 +83,25 @@ fetched into the runner's temp directory, so nothing is added to the project's w
 is deprecated and has no default: a project that still passes it keeps working, and it is read only if GitHub does
 not name the commit. An action needs none of this: GitHub downloads this repository at the ref the step names, and
 the action runs the tools beside it.
+
+## Skills
+
+`templates/AGENTS.md` stays short, so it stays in every session's context and rarely changes. The longer workflows
+are skills, under `skills/`, one directory each with a `SKILL.md`: YAML front matter with `name` and `description`,
+then the steps. The format is open, so any agent tool that reads skills can load them.
+
+| Skill | When |
+|---|---|
+| `implement-ticket` | take the next ticket in the `RUN ORDER`, build it, open its pull request and see it merged |
+| `write-ticket` | file a ticket in the shape of the template and give it its line in the `RUN ORDER` |
+| `cut-release` | cut a release, only when the owner says so; `release.yml` then moves the major tag by itself |
+| `adopt-standards` | bring a repository onto the standard, or move it to a newer version |
+| `triage-dependabot` | the weekly grouped updates, a ruff pin, action and image pins |
+| `review-pr` | review a pull request against its ticket and the definition of done |
+
+A skill points to the README, the docs and the templates; it does not repeat them. Where a skill and the shared text
+of `AGENTS.md` differ, `AGENTS.md` wins. `tests/test_skills.py` checks each skill's front matter and house style, and
+that every file of this repository it names exists. A project does not copy them: installing them on a machine is #104.
 
 ## Self-hosted runners
 
